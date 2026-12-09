@@ -1,6 +1,6 @@
 {
   "name": "shipfuse",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "JLJ ShipFuse CLI — Pre-Launch Circuit Breaker for AI-Built Apps (Supabase RLS, Stripe/Polar Webhooks, Secrets & AI Bill-Shock Guard)",
   "keywords": [
@@ -17,7 +17,7 @@
     "pre-commit"
   ],
   "bin": {
-    "shipfuse": "./dist/cli.js"
+    "shipfuse": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -38,6 +38,6 @@
   "homepage": "https://shipfuse.specgrid-api.workers.dev",
   "repository": {
     "type": "git",
-    "url": "https://github.com/jlj-lab-s/shipfuse.git"
+    "url": "git+https://github.com/jlj-lab-s/shipfuse.git"
   }
 }
