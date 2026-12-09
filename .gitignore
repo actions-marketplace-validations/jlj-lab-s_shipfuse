@@ -1,0 +1,10 @@
+node_modules/
+dist/
+!packages/github-action/dist/
+*.vsix
+.cloudflare/
+.env
+.env.*
+!fixtures/**/.env*
+*.log
+coverage/

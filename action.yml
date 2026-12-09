@@ -1,0 +1,42 @@
+name: 'JLJ ShipFuse — Pre-Launch Circuit Breaker'
+description: 'Catch Supabase RLS leaks, unverified Stripe/Polar webhooks, exposed secrets, and AI bill-shock bugs on every PR.'
+author: 'JLJ Lab'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  path:
+    description: 'Directory path to scan relative to the workspace root.'
+    required: false
+    default: '.'
+  fail-on:
+    description: 'Fail the check when findings reach this severity threshold (critical, high, medium, none).'
+    required: false
+    default: 'critical'
+  license-key:
+    description: 'Optional Polar.sh license key (SFPASS-... or SFPRO-...) to unlock all AI fix prompts in PR receipts.'
+    required: false
+    default: ''
+  github-token:
+    description: 'GitHub token used to upsert the Blast-Radius Receipt PR comment.'
+    required: false
+    default: ''
+  comment-pr:
+    description: 'Whether to post or update a Blast-Radius Receipt comment on pull requests.'
+    required: false
+    default: 'true'
+
+outputs:
+  score:
+    description: 'Deterministic ShipFuse score (0..100).'
+  verdict:
+    description: 'Launch verdict (SHIP_READY, WARN, or NO_GO).'
+  hourly-blast-usd:
+    description: 'Estimated worst-case hourly AI/media bill-shock exposure in USD.'
+  findings-count:
+    description: 'Total number of findings detected.'
+
+runs:
+  using: 'node20'
+  main: 'packages/github-action/dist/index.mjs'

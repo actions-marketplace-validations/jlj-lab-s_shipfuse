@@ -1,0 +1,36 @@
+{
+  "name": "jlj-shipfuse-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "packages/core",
+    "packages/cli",
+    "packages/github-action",
+    "packages/worker"
+  ],
+  "scripts": {
+    "build:core": "npm.cmd --workspace=@jlj-lab/shipfuse-core run build",
+    "build:cli": "npm.cmd --workspace=shipfuse run build",
+    "build:action": "npm.cmd --workspace=@jlj-lab/shipfuse-action run build",
+    "build:ext": "node packages/vscode-ext/scripts/build-ext.mjs",
+    "build:worker": "npm.cmd --workspace=@jlj-lab/shipfuse-worker run build",
+    "build": "npm.cmd run build:core && npm.cmd run build:cli && npm.cmd run build:action && npm.cmd run build:ext && npm.cmd run build:worker",
+    "typecheck": "npx.cmd tsc --noEmit -p packages/core/tsconfig.json",
+    "test": "npx.cmd vitest run",
+    "qa": "npm.cmd run build && npx.cmd vitest run",
+    "package:vsix": "node packages/vscode-ext/scripts/build-ext.mjs --package",
+    "deploy": "npm.cmd --workspace=@jlj-lab/shipfuse-worker run deploy"
+  },
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^3.2.2",
+    "cf": "^1.0.0-rc.6",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

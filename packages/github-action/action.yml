@@ -1,0 +1,39 @@
+name: 'JLJ ShipFuse — Pre-Launch Circuit Breaker'
+description: 'Catch Supabase RLS gaps, Stripe/Polar webhook bypasses, leaked secrets, and AI bill-shock exposure before merging PRs.'
+author: 'JLJ Lab'
+branding:
+  icon: 'shield'
+  color: 'blue'
+inputs:
+  path:
+    description: 'Workspace-relative directory to scan'
+    required: false
+    default: '.'
+  fail-on:
+    description: 'Minimum severity threshold to fail the check (critical, high, medium, none)'
+    required: false
+    default: 'critical'
+  license-key:
+    description: 'Optional JLJ ShipFuse license key (Indie Launch Pass or Pro / Agency)'
+    required: false
+    default: ''
+  github-token:
+    description: 'GitHub token used to upsert the PR Ship-Gate comment'
+    required: false
+    default: ''
+  comment-pr:
+    description: 'Whether to upsert a PR Ship-Gate comment on pull_request events'
+    required: false
+    default: 'true'
+outputs:
+  score:
+    description: 'Deterministic ShipFuse readiness score (0-100)'
+  verdict:
+    description: 'ShipFuse verdict (NO_GO, WARN, SHIP_READY)'
+  hourly-blast-usd:
+    description: 'Worst-case AI bill-shock exposure in USD/hr'
+  findings-count:
+    description: 'Total number of security and cost findings'
+runs:
+  using: 'node20'
+  main: 'dist/index.mjs'

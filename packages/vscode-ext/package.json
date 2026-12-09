@@ -1,0 +1,128 @@
+{
+  "name": "shipfuse",
+  "displayName": "JLJ ShipFuse — AI Security, Supabase RLS, Stripe & Bill-Shock Guard",
+  "description": "Pre-Launch Circuit Breaker for Cursor, Windsurf, Antigravity & VS Code. Catch Supabase RLS leaks, Stripe webhook flaws, exposed secrets & runaway OpenAI/Anthropic bill-shock offline with zero telemetry.",
+  "version": "0.1.0",
+  "publisher": "jlj-lab",
+  "license": "MIT",
+  "icon": "media/icon.png",
+  "homepage": "https://shipfuse.specgrid-api.workers.dev",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/jlj-lab-s/shipfuse"
+  },
+  "bugs": {
+    "url": "https://github.com/jlj-lab-s/shipfuse/issues"
+  },
+  "categories": [
+    "Linters",
+    "Other",
+    "Testing"
+  ],
+  "keywords": [
+    "security",
+    "supabase",
+    "rls",
+    "stripe",
+    "polar",
+    "openai",
+    "anthropic",
+    "cursor",
+    "nextjs",
+    "secrets",
+    "bill-shock",
+    "shipfuse"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "shipfuse-sidebar",
+          "title": "JLJ ShipFuse",
+          "icon": "media/fuse-activity.svg"
+        }
+      ]
+    },
+    "views": {
+      "shipfuse-sidebar": [
+        {
+          "id": "shipfuse.fusesView",
+          "name": "Circuit Breakers"
+        }
+      ]
+    },
+    "commands": [
+      {
+        "command": "shipfuse.scanWorkspace",
+        "title": "ShipFuse: Scan Workspace",
+        "icon": "$(shield)"
+      },
+      {
+        "command": "shipfuse.openReceipt",
+        "title": "ShipFuse: Open Blast-Radius Receipt",
+        "icon": "$(preview)"
+      },
+      {
+        "command": "shipfuse.copyFixPrompt",
+        "title": "ShipFuse: Copy AI Fix Prompt"
+      },
+      {
+        "command": "shipfuse.generateCursorRules",
+        "title": "ShipFuse: Generate .cursor/rules/shipfuse.mdc & CLAUDE.md"
+      },
+      {
+        "command": "shipfuse.activateLicense",
+        "title": "ShipFuse: Activate Polar License Key"
+      },
+      {
+        "command": "shipfuse.clearLicense",
+        "title": "ShipFuse: Remove Stored License Key"
+      },
+      {
+        "command": "shipfuse.scanLiveUrl",
+        "title": "ShipFuse: Scan Deployed Live URL (Black-Box)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "shipfuse.scanWorkspace",
+          "when": "view == shipfuse.fusesView",
+          "group": "navigation@1"
+        },
+        {
+          "command": "shipfuse.openReceipt",
+          "when": "view == shipfuse.fusesView",
+          "group": "navigation@2"
+        },
+        {
+          "command": "shipfuse.activateLicense",
+          "when": "view == shipfuse.fusesView",
+          "group": "navigation@3"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "JLJ ShipFuse",
+      "properties": {
+        "shipfuse.scanOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically re-scan workspace locally when files are saved (100% offline, zero telemetry)."
+        },
+        "shipfuse.maxFiles": {
+          "type": "number",
+          "default": 500,
+          "description": "Maximum number of source files scanned in a workspace."
+        }
+      }
+    }
+  }
+}

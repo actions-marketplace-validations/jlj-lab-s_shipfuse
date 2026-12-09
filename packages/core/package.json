@@ -1,0 +1,23 @@
+{
+  "name": "@jlj-lab/shipfuse-core",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "JLJ ShipFuse pure TypeScript security & bill-shock circuit-breaker engine (0 runtime dependencies)",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "npx.cmd tsc -p tsconfig.json",
+    "typecheck": "npx.cmd tsc --noEmit -p tsconfig.json",
+    "test": "npx.cmd vitest run tests"
+  },
+  "license": "MIT"
+}

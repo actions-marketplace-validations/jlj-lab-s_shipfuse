@@ -1,0 +1,15 @@
+{
+  "name": "@jlj-lab/shipfuse-action",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "JLJ ShipFuse GitHub PR Ship-Gate Action",
+  "scripts": {
+    "build": "node scripts/build-action.mjs",
+    "test": "npx.cmd vitest run tests"
+  },
+  "devDependencies": {
+    "@jlj-lab/shipfuse-core": "0.1.0"
+  },
+  "license": "MIT"
+}
