@@ -47,7 +47,7 @@ jobs:
 ```
 
 ### 3. IDE Extension (Cursor · Windsurf · Antigravity · VS Code)
-Download `shipfuse-0.1.0.vsix` from [GitHub Releases](https://github.com/jlj-lab-s/shipfuse/releases) (or install `jlj-lab.shipfuse` on Open VSX / VS Code Marketplace once live):
+Install directly from [VS Code Marketplace (`jlj-lab.shipfuse`)](https://marketplace.visualstudio.com/items?itemName=jlj-lab.shipfuse), [Open VSX (`jlj-lab/shipfuse`)](https://open-vsx.org/extension/jlj-lab/shipfuse), or download `shipfuse-0.1.0.vsix` from [GitHub Releases](https://github.com/jlj-lab-s/shipfuse/releases):
 - Live inline diagnostics & Quick Fix AI prompts
 - Activity Bar 4-Fuse Circuit Breaker tree view (`COST`, `SUPA`, `PAY`, `APP`)
 - Live Status Bar fuse score & `$/hr` blast-radius meter
