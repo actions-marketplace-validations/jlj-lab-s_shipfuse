@@ -16,8 +16,11 @@ import {
   buildFixPrompt,
   generateCursorRules,
   getScanUrlApiEndpoint,
+  hasAgencyFeatures,
   hasCursorRulesGenerator,
+  hasDossierExport,
   hasUnlimitedFixPrompts,
+  renderReceiptHtml,
   type Finding,
   type LicenseTier,
   type ScanReport
@@ -70,6 +73,39 @@ async function promptUpgradeNotification(featureLabel: string): Promise<void> {
     await vscode.env.openExternal(vscode.Uri.parse(proAgency.checkoutUrl));
   } else if (choice === enterKeyLabel) {
     await vscode.commands.executeCommand('shipfuse.activateLicense');
+  }
+}
+
+const STATE_SCANS_WITH_FINDINGS = 'shipfuse.scansWithFindingsCount';
+const STATE_RATING_DISMISSED = 'shipfuse.ratingPromptDismissed';
+
+async function maybeOfferOfflineRatingPrompt(
+  context: vscode.ExtensionContext,
+  report: ScanReport
+): Promise<void> {
+  if (report.findings.length === 0) return;
+  if (context.globalState.get<boolean>(STATE_RATING_DISMISSED, false)) return;
+
+  const prevCount = context.globalState.get<number>(STATE_SCANS_WITH_FINDINGS, 0);
+  const nextCount = prevCount + 1;
+  await context.globalState.update(STATE_SCANS_WITH_FINDINGS, nextCount);
+  if (nextCount !== 3) return;
+
+  const rateOpenVsx = 'Rate on Open VSX';
+  const rateVsCode = 'Rate on VS Code Marketplace';
+  const dismiss = 'No Thanks';
+  const choice = await vscode.window.showInformationMessage(
+    `JLJ ShipFuse caught ${report.findings.length} pre-launch issue(s) locally offline. If it saved you time, a quick rating helps other builders find it.`,
+    rateOpenVsx,
+    rateVsCode,
+    dismiss
+  );
+
+  await context.globalState.update(STATE_RATING_DISMISSED, true);
+  if (choice === rateOpenVsx) {
+    await vscode.env.openExternal(vscode.Uri.parse(PRODUCT_CONFIG.marketplace.openVsxUrl));
+  } else if (choice === rateVsCode) {
+    await vscode.env.openExternal(vscode.Uri.parse(PRODUCT_CONFIG.marketplace.vsCodeUrl));
   }
 }
 
@@ -129,6 +165,48 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           : '';
       vscode.window.showInformationMessage(
         `ShipFuse: ${report.verdict.replace('_', '-')} (${report.score}/100) · ${report.findings.length} finding(s) across ${report.filesScanned} files${hourly}.`
+      );
+      void maybeOfferOfflineRatingPrompt(context, report);
+    })
+  );
+
+  // Command 2b: Export Signed Launch-Ready Audit Dossier (HTML/PDF)
+  context.subscriptions.push(
+    vscode.commands.registerCommand('shipfuse.exportDossier', async () => {
+      const folder = getPrimaryWorkspaceFolder();
+      if (!folder) {
+        vscode.window.showWarningMessage('ShipFuse: Open a workspace folder first.');
+        return;
+      }
+      const report = latestReport ?? (await runLocalWorkspaceScan());
+      if (!report) return;
+      const tier = report.tierApplied ?? (await getCachedTier(context.secrets));
+      if (!hasDossierExport(tier)) {
+        await promptUpgradeNotification('Signed Launch-Ready HTML/PDF Audit Dossier export');
+        return;
+      }
+
+      let whiteLabel: { brandName: string } | undefined;
+      if (hasAgencyFeatures(tier)) {
+        const brandInput = await vscode.window.showInputBox({
+          prompt: 'Optional white-label agency name for dossier header (leave empty for default)',
+          placeHolder: 'Acme Security Studio'
+        });
+        if (brandInput && brandInput.trim()) {
+          whiteLabel = { brandName: brandInput.trim() };
+        }
+      }
+
+      const html = renderReceiptHtml(report, {
+        projectName: folder.name,
+        whiteLabel
+      });
+      const outPath = path.join(folder.uri.fsPath, 'shipfuse-launch-dossier.html');
+      fs.writeFileSync(outPath, html, 'utf8');
+      const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(outPath));
+      await vscode.window.showTextDocument(doc);
+      vscode.window.showInformationMessage(
+        `ShipFuse: Exported signed Launch-Ready Audit Dossier to ${outPath} (open in browser and Print -> Save as PDF).`
       );
     })
   );

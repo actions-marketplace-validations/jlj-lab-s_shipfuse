@@ -17,7 +17,7 @@ var PRODUCT_CONFIG = {
     shortName: "ShipFuse",
     slug: "shipfuse",
     tagline: "Pre-Launch Circuit Breaker for AI-Built Apps \u2014 Catch Supabase RLS, Stripe Webhook, Secret & AI Bill-Shock Bugs Before You Ship.",
-    version: "0.1.0",
+    version: "0.2.0",
     schemaVersion: "1.0.0",
     extensionId: "jlj-lab.shipfuse",
     npmPackage: "shipfuse",
@@ -50,6 +50,7 @@ var PRODUCT_CONFIG = {
       priceUsd: 0,
       billingLabel: "Free forever",
       freeFixPrompts: 1,
+      freeCursorRulesPreviewRules: 3,
       dailyLiveUrlChecks: 2
     },
     launchPass: {
@@ -114,6 +115,9 @@ function getRuleDocsUrl(docsAnchor) {
 }
 function hasUnlimitedFixPrompts(tier) {
   return tier === "launch_pass" || tier === "pro_agency";
+}
+function hasPrivateCiGate(tier) {
+  return tier === "pro_agency";
 }
 
 // ../core/dist/config/pricing-models.js
@@ -3330,17 +3334,19 @@ function writeGithubOutputs(outputFile, values) {
   fs2.appendFileSync(outputFile, `${lines}
 `, "utf8");
 }
-function readPullRequestNumber(eventPath) {
+function readGithubEventMeta(eventPath) {
   if (!eventPath?.trim() || !fs2.existsSync(eventPath)) {
-    return null;
+    return { prNumber: null, isPrivateRepo: false };
   }
   try {
     const raw = fs2.readFileSync(eventPath, "utf8");
     const payload = JSON.parse(raw);
     const num = payload.pull_request?.number;
-    return typeof num === "number" && Number.isInteger(num) && num > 0 ? num : null;
+    const prNumber = typeof num === "number" && Number.isInteger(num) && num > 0 ? num : null;
+    const isPrivateRepo = payload.repository?.private === true;
+    return { prNumber, isPrivateRepo };
   } catch {
-    return null;
+    return { prNumber: null, isPrivateRepo: false };
   }
 }
 async function upsertPrComment(params) {
@@ -3400,21 +3406,28 @@ async function runAction(env = process.env, fetchImpl = fetch, io = {}) {
   }
   const licenseKey = readInput(env, "license-key");
   const tier = await resolveLicenseTier(licenseKey, fetchImpl, stderr);
+  const eventMeta = readGithubEventMeta(env.GITHUB_EVENT_PATH);
+  const privateAdvisoryMode = eventMeta.isPrivateRepo && !hasPrivateCiGate(tier);
   const files = walkWorkspaceFiles(targetDir);
   const report = scanFiles(files, { tier });
-  const markdown = renderReceiptMarkdown(report, {
+  const baseMarkdown = renderReceiptMarkdown(report, {
     includeBadge: true,
     repoSlug: env.GITHUB_REPOSITORY || path2.basename(targetDir)
   });
+  const markdown = privateAdvisoryMode ? `${baseMarkdown}
+
+> **Private Repository Advisory Mode:** Public open-source repositories remain free forever. Enforcing CI merge blocks (\`fail-on: ${failOnRaw}\`) on private repositories requires **${PRODUCT_CONFIG.pricing.proAgency.name} (${PRODUCT_CONFIG.pricing.proAgency.billingLabel})** \u2192 ${PRODUCT_CONFIG.pricing.proAgency.checkoutUrl}
+` : baseMarkdown;
   writeGithubOutputs(env.GITHUB_OUTPUT, {
     score: report.score,
     verdict: report.verdict,
     "hourly-blast-usd": report.blastRadius.hourlyUsd,
-    "findings-count": report.findings.length
+    "findings-count": report.findings.length,
+    mode: privateAdvisoryMode ? "advisory" : "enforced"
   });
   const commentPr = (readInput(env, "comment-pr") || "true").toLowerCase() !== "false";
   const githubToken = readInput(env, "github-token");
-  const prNumber = readPullRequestNumber(env.GITHUB_EVENT_PATH);
+  const prNumber = eventMeta.prNumber;
   const repoSlug = env.GITHUB_REPOSITORY?.trim();
   if (commentPr && githubToken && prNumber !== null && repoSlug && repoSlug.includes("/")) {
     const apiBase = (env.GITHUB_API_URL || "https://api.github.com").replace(/\/+$/, "");
@@ -3434,6 +3447,12 @@ async function runAction(env = process.env, fetchImpl = fetch, io = {}) {
     }
   }
   stdout(markdown);
+  if (privateAdvisoryMode) {
+    stderr(
+      `ShipFuse Private Repository Advisory Mode: add a ${PRODUCT_CONFIG.pricing.proAgency.name} (${PRODUCT_CONFIG.pricing.proAgency.billingLabel}) license-key to enforce blocking CI exits on private repos.`
+    );
+    return 0;
+  }
   return shouldFailThreshold(report.findings, failOnRaw) ? 1 : 0;
 }
 var isDirectExecution = (() => {

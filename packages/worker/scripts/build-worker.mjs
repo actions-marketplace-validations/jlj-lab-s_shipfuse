@@ -78,6 +78,8 @@ async function main() {
         runWorkerFirst: [
           '/',
           '/api/*',
+          '/mcp',
+          '/.well-known/*',
           '/openapi.json',
           '/llms.txt',
           '/tools/*',

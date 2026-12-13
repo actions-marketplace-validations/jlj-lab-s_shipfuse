@@ -125,6 +125,12 @@ export interface CursorRulesOutput {
   detectedStack: string[];
 }
 
+export interface TieredCursorRulesOutput extends CursorRulesOutput {
+  gated: boolean;
+  lockedRulesCount: number;
+  upgradeMessage?: string;
+}
+
 export interface WhiteLabelBrand {
   brandName: string;
   brandColor?: string;

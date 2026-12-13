@@ -4,6 +4,8 @@ import { pathToFileURL } from 'node:url';
 import {
   PRODUCT_CONFIG,
   buildUpgradeMessage,
+  formatCursorRulesForTier,
+  formatFixPlanMarkdown,
   formatFixPromptsBundle,
   generateCursorRules,
   getPortalUrl,
@@ -21,6 +23,7 @@ import {
 } from '@jlj-lab/shipfuse-core';
 import { walkWorkspaceFiles } from './fsWalker.js';
 import { activateLicense, clearStoredLicense, readStoredLicense } from './license.js';
+import { startStdioMcpServer } from './mcpServer.js';
 
 export type FailOnThreshold = 'critical' | 'high' | 'medium' | 'none';
 export type OutputFormat = 'terminal' | 'markdown' | 'html' | 'json';
@@ -36,6 +39,8 @@ export interface CliDeps {
 const KNOWN_COMMANDS = new Set([
   'scan',
   'fix-prompts',
+  'fix-plan',
+  'mcp',
   'init-hook',
   'generate-rules',
   'report',
@@ -218,6 +223,8 @@ function buildHelpText(): string {
     'Usage:',
     `  npx ${npmPackage} [scan] [dir] [options]`,
     `  npx ${npmPackage} fix-prompts [dir] [--out=<path>]`,
+    `  npx ${npmPackage} fix-plan [dir] [--out=shipfuse-fix-plan.md]`,
+    `  npx ${npmPackage} mcp`,
     `  npx ${npmPackage} init-hook [dir] [--force]`,
     `  npx ${npmPackage} generate-rules [dir] [--preview] [--force]`,
     `  npx ${npmPackage} report [dir] [--out=shipfuse-dossier.html] [--brand=<name>]`,
@@ -369,6 +376,10 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
     return 0;
   }
 
+  if (parsed.command === 'mcp') {
+    return startStdioMcpServer({ cwd, env, fetch: fetchImpl });
+  }
+
   if (parsed.verifyLicense) {
     const stored = readStoredLicense(env);
     if (stored.key) {
@@ -420,10 +431,11 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
 
     if (!hasCursorRulesGenerator(tier)) {
       if (parsed.preview) {
+        const preview = formatCursorRulesForTier(rules, 'free');
         stdout('--- .cursor/rules/shipfuse.mdc (preview) ---');
-        stdout(rules.cursorMdc);
+        stdout(preview.cursorMdc);
         stdout('\n--- CLAUDE.md (preview) ---');
-        stdout(rules.claudeMd);
+        stdout(preview.claudeMd);
         stdout(`\n${buildUpgradeMessage('CURSOR-RULES')}`);
         return 0;
       }
@@ -475,6 +487,19 @@ export async function runCli(argv: string[], deps: CliDeps = {}): Promise<number
       stdout(`Wrote Fix Prompts bundle to ${outPath}`);
     } else {
       stdout(bundle);
+    }
+    return 0;
+  }
+
+  if (parsed.command === 'fix-plan') {
+    const report = runLocalScan(targetDir, tier);
+    const plan = formatFixPlanMarkdown(report, projectName);
+    if (parsed.out) {
+      const outPath = path.resolve(cwd, parsed.out);
+      writeTextFile(outPath, plan);
+      stdout(`Wrote Prioritized Fix Plan to ${outPath}`);
+    } else {
+      stdout(plan);
     }
     return 0;
   }

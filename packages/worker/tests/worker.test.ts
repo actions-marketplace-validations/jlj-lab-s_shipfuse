@@ -626,4 +626,102 @@ describe('ShipFuse Worker — SSoT, SSRF, LIVE-001..008, Polar & CSP', () => {
     expect(indexHtml).toContain(PRODUCT_CONFIG.pricing.launchPass.billingLabel);
     expect(indexHtml).toContain(PRODUCT_CONFIG.pricing.proAgency.billingLabel);
   });
+
+  it('20. POST /api/v1/cursor-rules enforces free preview gating and unlocks completely with valid Polar Bearer key', async () => {
+    const freeRes = await handleRequest(
+      new Request('https://shipfuse.test/api/v1/cursor-rules', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stack: ['nextjs', 'supabase', 'stripe', 'openai'] })
+      })
+    );
+    expect(freeRes.status).toBe(200);
+    const freeJson = (await freeRes.json()) as {
+      ok: boolean;
+      gated: boolean;
+      lockedRulesCount: number;
+      cursorMdc: string;
+      checkoutUrl?: string;
+    };
+    expect(freeJson.ok).toBe(true);
+    expect(freeJson.gated).toBe(true);
+    expect(freeJson.lockedRulesCount).toBeGreaterThan(0);
+    expect(freeJson.cursorMdc).toContain('locked on Free Local Guard');
+    expect(freeJson.checkoutUrl).toBe(PRODUCT_CONFIG.pricing.launchPass.checkoutUrl);
+
+    const paidFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          valid: true,
+          status: 'granted',
+          benefit_id: PRODUCT_CONFIG.polar.launchPass.benefitId
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    const paidRes = await handleRequest(
+      new Request('https://shipfuse.test/api/v1/cursor-rules', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: 'Bearer SFPASS-UNLOCKED-CURSOR-TEST'
+        },
+        body: JSON.stringify({ stack: ['nextjs', 'supabase', 'stripe', 'openai'] })
+      }),
+      {},
+      undefined,
+      { fetchImpl: paidFetch }
+    );
+    expect(paidRes.status).toBe(200);
+    const paidJson = (await paidRes.json()) as { ok: boolean; gated: boolean; lockedRulesCount: number; cursorMdc: string };
+    expect(paidJson.ok).toBe(true);
+    expect(paidJson.gated).toBe(false);
+    expect(paidJson.lockedRulesCount).toBe(0);
+    expect(paidJson.cursorMdc).not.toContain('locked on Free Local Guard');
+  });
+
+  it('21. Remote MCP server card & POST /mcp execute JSON-RPC tools and record mcpCalls', async () => {
+    const kv = createMemoryKv();
+    const env: Env = { TELEMETRY_KV: kv };
+
+    const cardRes = await handleRequest(new Request('https://shipfuse.test/.well-known/mcp/server-card.json'), env);
+    expect(cardRes.status).toBe(200);
+    const card = (await cardRes.json()) as { serverInfo: { name: string; version: string }; tools: unknown[] };
+    expect(card.serverInfo.name).toBe('jlj-shipfuse');
+    expect(card.serverInfo.version).toBe(PRODUCT_CONFIG.product.version);
+    expect(card.tools.length).toBe(3);
+
+    const initRes = await handleRequest(
+      new Request('https://shipfuse.test/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+      }),
+      env
+    );
+    expect(initRes.status).toBe(200);
+
+    const callRes = await handleRequest(
+      new Request('https://shipfuse.test/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: {
+            name: 'shipfuse_bill_shock',
+            arguments: { model: 'gpt-4o', requestsPerMinute: 100 }
+          }
+        })
+      }),
+      env
+    );
+    expect(callRes.status).toBe(200);
+    const callJson = (await callRes.json()) as { result: { content: Array<{ text: string }> } };
+    expect(callJson.result.content[0].text).toContain('hourlyUsd');
+
+    const pulseRes = await handleRequest(new Request('https://shipfuse.test/api/v1/telemetry/public-pulse?days=1'), env);
+    const pulse = (await pulseRes.json()) as { totals: { mcpCalls: number } };
+    expect(pulse.totals.mcpCalls).toBe(1);
+  });
 });

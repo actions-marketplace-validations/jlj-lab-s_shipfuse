@@ -1,0 +1,33 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
+  "name": "io.github.jlj-lab-s/shipfuse",
+  "description": "Pre-Launch Circuit Breaker MCP Server — catch Supabase RLS leaks, unverified Stripe/Polar webhooks, exposed secrets & AI bill-shock ($/hr) locally or via Cloudflare Edge.",
+  "status": "active",
+  "repository": {
+    "url": "https://github.com/jlj-lab-s/shipfuse",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registry_type": "npm",
+      "identifier": "shipfuse",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "package_arguments": [
+        {
+          "type": "positional",
+          "value": "mcp"
+        }
+      ]
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://shipfuse.specgrid-api.workers.dev/mcp"
+    }
+  ]
+}

@@ -47,6 +47,36 @@ function formatUsd(amount: number): string {
 }
 
 /**
+ * Computes a deterministic, runtime-agnostic 64-bit integrity stamp (`SF-XXXXXXXXXXXXXXXX`)
+ * over the audit report's canonical fields (zero Node crypto dependency).
+ */
+export function computeDossierIntegrityStamp(report: ScanReport): string {
+  const payload = [
+    report.toolVersion,
+    report.scannedAt,
+    String(report.score),
+    report.verdict,
+    String(report.filesScanned),
+    String(report.findings.length),
+    report.blastRadius.hourlyUsd.toFixed(2),
+    report.findings.map((f) => `${f.ruleId}:${f.filePath}:${f.line}`).join(',')
+  ].join('|');
+
+  let h1 = 0x811c9dc5;
+  let h2 = 0x811c9dc5 ^ 0x9e3779b9;
+  for (let i = 0; i < payload.length; i += 1) {
+    const ch = payload.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch ^ ((i + 1) & 0xff);
+    h2 = Math.imul(h2, 0x01000193);
+  }
+  const hex1 = (h1 >>> 0).toString(16).padStart(8, '0').toUpperCase();
+  const hex2 = (h2 >>> 0).toString(16).padStart(8, '0').toUpperCase();
+  return `SF-${hex1}${hex2}`;
+}
+
+/**
  * Renders a self-contained, CSP-safe Launch-Ready Audit Dossier HTML document.
  * Supports optional `styleNonce` for strict VS Code Webview Content-Security-Policy.
  */
@@ -69,6 +99,7 @@ export function renderReceiptHtml(
   const projectName = options.projectName?.trim() || 'Pre-Launch Workspace Audit';
   const unlimitedPrompts = hasUnlimitedFixPrompts(report.tierApplied);
   const fullDossierUnlocked = hasDossierExport(report.tierApplied);
+  const integrityStamp = computeDossierIntegrityStamp(report);
   const showUpgradeBanner =
     !fullDossierUnlocked && options.includeUpgradeBanner !== false;
 
@@ -336,6 +367,7 @@ export function renderReceiptHtml(
           <span>Files: ${report.filesScanned}</span>
           <span>Findings: ${report.findings.length}</span>
           <span>Tier: ${escapeHtml(report.tierApplied)}</span>
+          ${fullDossierUnlocked ? `<span>Stamp: <code>${escapeHtml(integrityStamp)}</code></span>` : ''}
         </div>
         <div class="stack-row">${stackBadgesHtml}</div>
       </div>

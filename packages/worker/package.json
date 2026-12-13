@@ -1,6 +1,6 @@
 {
   "name": "@jlj-lab/shipfuse-worker",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "JLJ ShipFuse Cloudflare Worker Portal, Live URL Black-Box Scanner (LIVE-001..008), 6 Free Micro-Tools & Polar License Verifier",
@@ -12,7 +12,7 @@
     "deploy": "node scripts/build-site.mjs && node scripts/build-worker.mjs && npx.cmd cf deploy --prebuilt"
   },
   "devDependencies": {
-    "@jlj-lab/shipfuse-core": "0.1.0"
+    "@jlj-lab/shipfuse-core": "0.2.0"
   },
   "license": "MIT"
 }

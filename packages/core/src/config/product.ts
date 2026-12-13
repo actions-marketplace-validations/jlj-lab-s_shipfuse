@@ -22,7 +22,7 @@ export const PRODUCT_CONFIG = {
     shortName: 'ShipFuse',
     slug: 'shipfuse',
     tagline: 'Pre-Launch Circuit Breaker for AI-Built Apps — Catch Supabase RLS, Stripe Webhook, Secret & AI Bill-Shock Bugs Before You Ship.',
-    version: '0.1.0',
+    version: '0.2.0',
     schemaVersion: '1.0.0' as const,
     extensionId: 'jlj-lab.shipfuse',
     npmPackage: 'shipfuse',
@@ -55,6 +55,7 @@ export const PRODUCT_CONFIG = {
       priceUsd: 0,
       billingLabel: 'Free forever',
       freeFixPrompts: 1,
+      freeCursorRulesPreviewRules: 3,
       dailyLiveUrlChecks: 2
     },
     launchPass: {
@@ -120,6 +121,10 @@ export function getScanUrlApiEndpoint(): string {
   return getPortalUrl('/api/v1/scan-url');
 }
 
+export function getMcpEndpoint(): string {
+  return getPortalUrl('/mcp');
+}
+
 export function getRuleDocsUrl(docsAnchor: string): string {
   const anchor = docsAnchor.startsWith('#') ? docsAnchor : `#${docsAnchor}`;
   return `${getPortalUrl('/rules/')}${anchor}`;
@@ -138,5 +143,9 @@ export function hasCursorRulesGenerator(tier: LicenseTier): boolean {
 }
 
 export function hasAgencyFeatures(tier: LicenseTier): boolean {
+  return tier === 'pro_agency';
+}
+
+export function hasPrivateCiGate(tier: LicenseTier): boolean {
   return tier === 'pro_agency';
 }

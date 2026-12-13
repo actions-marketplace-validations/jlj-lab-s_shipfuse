@@ -195,6 +195,7 @@ function renderLayout({ title, description, canonicalPath, bodyHtml }) {
         <a href="/tools/nextjs-action-auditor/">Next.js Actions</a>
         <a href="/rules/">45-Rule Catalog</a>
         <a href="/openapi.json">OpenAPI 3.0</a>
+        <a href="/.well-known/mcp/server-card.json">Remote MCP</a>
         <a href="/llms.txt">llms.txt</a>
         <a href="${esc(marketplace.openVsxUrl)}" target="_blank" rel="noopener noreferrer">Open VSX</a>
         <a href="${esc(marketplace.npmUrl)}" target="_blank" rel="noopener noreferrer">npm CLI</a>
@@ -213,17 +214,45 @@ function buildHomePage() {
   const totalRules = ALL_LOCAL_RULES.length + LIVE_RULES_CATALOG.length;
 
   const workspaceHtml = `
-    <form id="scan-url-form">
-      <label class="field-label" for="scan-url-input">Live URL Black-Box Check (Passive Read-Only · ${pricing.free.dailyLiveUrlChecks} free/day · SSRF-Protected)</label>
-      <div class="input-row">
-        <input id="scan-url-input" class="text-input url-input-flex" type="url" placeholder="https://your-saas-app.com" autocomplete="url" />
-        <button id="scan-url-submit" class="btn btn-primary" type="submit">Run Live Fuse Check</button>
-        <button id="scan-demo-btn" class="btn btn-run" type="button">Try Vulnerable Demo</button>
-      </div>
-    </form>
-    <div class="scanner-meta">
-      Checks <code>/.env</code> &amp; <code>/.git/HEAD</code> exposure, leaked keys in public JS chunks, open Supabase REST tables, accessible <code>.js.map</code> source maps &amp; HSTS/CSP headers — zero payload storage.
+    <div class="mode-switch" role="tablist" aria-label="Audit input mode">
+      <button type="button" class="mode-btn active" role="tab" aria-selected="true" data-home-mode="url">Live URL Check</button>
+      <button type="button" class="mode-btn" role="tab" aria-selected="false" data-home-mode="code">Paste Code / SQL / Webhook</button>
     </div>
+
+    <div id="home-mode-url">
+      <form id="scan-url-form">
+        <label class="field-label" for="scan-url-input">Live URL Black-Box Check (Passive Read-Only · ${pricing.free.dailyLiveUrlChecks} free/day · SSRF-Protected)</label>
+        <div class="input-row">
+          <input id="scan-url-input" class="text-input url-input-flex" type="url" placeholder="https://your-saas-app.com" autocomplete="url" />
+          <button id="scan-url-submit" class="btn btn-primary" type="submit">Run Live Fuse Check</button>
+          <button id="scan-demo-btn" class="btn btn-run" type="button">Run Live Demo Scan</button>
+        </div>
+      </form>
+      <div class="scanner-meta">
+        Checks <code>/.env</code> &amp; <code>/.git/HEAD</code> exposure, leaked keys in public JS chunks, open Supabase REST tables, accessible <code>.js.map</code> source maps &amp; HSTS/CSP headers — zero payload storage.
+      </div>
+    </div>
+
+    <div id="home-mode-code" class="hidden">
+      <form id="home-code-form">
+        <div class="input-row">
+          <label class="field-label" for="home-code-path">File Context</label>
+          <select id="home-code-path" class="select-input home-file-select">
+            <option value="supabase/migrations/001_init.sql">supabase/migrations/001_init.sql (Supabase RLS)</option>
+            <option value="app/api/chat/route.ts">app/api/chat/route.ts (AI Bill-Shock)</option>
+            <option value="app/api/webhooks/stripe/route.ts">app/api/webhooks/stripe/route.ts (Stripe / Polar)</option>
+            <option value="app/actions/billing.ts">app/actions/billing.ts (Next.js Server Action)</option>
+            <option value=".mcp.json">.mcp.json (MCP Config &amp; Secrets)</option>
+          </select>
+        </div>
+        <textarea id="home-code-input" class="textarea-input" placeholder="Paste any SQL migration, API route, Stripe webhook, or .mcp.json snippet to audit in memory (0 retention)..."></textarea>
+        <div class="input-row">
+          <button id="home-code-submit" class="btn btn-primary" type="submit">Audit Pasted Code</button>
+          <button id="home-code-sample" class="btn btn-run" type="button">Load Vulnerable Sample</button>
+        </div>
+      </form>
+    </div>
+
     <div id="scan-result" class="result-panel hidden" aria-live="polite"></div>
   `;
 
@@ -249,12 +278,12 @@ function buildHomePage() {
       <p class="section-sub">The exact same zero-dependency <code>${esc(product.corePackage)}</code> engine runs offline in your editor, terminal, and GitHub PRs.</p>
       <div class="grid-3">
         <div class="card">
-          <h3>CLI Pre-Commit Gate</h3>
+          <h3>CLI &amp; Local MCP Server</h3>
           <div class="cmd-row">
             <code>npx ${esc(product.npmPackage)} scan</code>
             <button type="button" class="btn btn-sm" data-copy-text="npx ${esc(product.npmPackage)} scan">Copy</button>
           </div>
-          <p class="scanner-meta">Exits 1 on NO_GO, masks every secret before printing, calculates $/hr blast radius.</p>
+          <p class="scanner-meta">Run <code>npx ${esc(product.npmPackage)} mcp</code> for Cursor/Claude Code/Antigravity, or <code>fix-plan</code> for prioritized patches.</p>
         </div>
         <div class="card">
           <h3>Cursor · Windsurf · VS Code</h3>
@@ -299,9 +328,9 @@ function buildHomePage() {
             <h3>${esc(pricing.launchPass.name)}</h3>
             <div class="price-figure">${esc(pricing.launchPass.billingLabel)}</div>
             <ul class="plain-list">
-              <li>Unlimited AI Fix Prompts &amp; SQL/Stripe patches</li>
-              <li>.cursor/rules/shipfuse.mdc &amp; CLAUDE.md generator</li>
-              <li>Signed Launch-Ready HTML/PDF Audit Dossier</li>
+              <li>Unlimited AI Fix Prompts, Fix Plan &amp; patches</li>
+              <li>Full .cursor/rules/shipfuse.mdc &amp; CLAUDE.md export</li>
+              <li>Signed HTML/PDF Audit Dossier with Integrity Stamp</li>
             </ul>
           </div>
           <a class="btn btn-primary" data-checkout="1" href="${esc(pricing.launchPass.checkoutUrl)}" target="_blank" rel="noopener noreferrer">Get ${esc(pricing.launchPass.name)} (${esc(pricing.launchPass.billingLabel)})</a>
@@ -315,7 +344,7 @@ function buildHomePage() {
             <ul class="plain-list">
               <li>Everything in ${esc(pricing.launchPass.name)}</li>
               <li>Unlimited Live URL Black-Box checks</li>
-              <li>White-label agency HTML/PDF Dossier + PR Ship-Gate</li>
+              <li>Private-repo GitHub PR Ship-Gate + white-label Dossier</li>
             </ul>
           </div>
           <a class="btn btn-secondary" data-checkout="1" href="${esc(pricing.proAgency.checkoutUrl)}" target="_blank" rel="noopener noreferrer">Subscribe ${esc(pricing.proAgency.billingLabel)}</a>
@@ -512,10 +541,16 @@ function buildCursorRulesPage() {
       </div>
       <div class="input-row">
         <button class="btn btn-primary" type="submit">Generate Guardrails</button>
-        <button id="copy-mdc-btn" class="btn btn-secondary" type="button">Copy .mdc</button>
-        <button id="copy-claude-btn" class="btn btn-secondary" type="button">Copy CLAUDE.md</button>
+        <button id="copy-mdc-btn" class="btn btn-secondary" type="button">Copy Preview .mdc</button>
+        <button id="copy-claude-btn" class="btn btn-secondary" type="button">Copy Preview CLAUDE.md</button>
       </div>
     </form>
+    <div id="cursor-upgrade-banner" class="upgrade-inline hidden">
+      <div class="upgrade-inline-row">
+        <span id="cursor-upgrade-text">Free preview shows the first 3 guardrails. Unlock full stack-aware .cursor/rules/shipfuse.mdc &amp; CLAUDE.md exports:</span>
+        <a class="btn btn-primary btn-sm" data-checkout="1" href="${esc(PRODUCT_CONFIG.pricing.launchPass.checkoutUrl)}" target="_blank" rel="noopener noreferrer">Unlock Full Pack (${esc(PRODUCT_CONFIG.pricing.launchPass.billingLabel)})</a>
+      </div>
+    </div>
     <div class="grid-2 result-panel">
       <div>
         <div class="field-label">.cursor/rules/shipfuse.mdc</div>

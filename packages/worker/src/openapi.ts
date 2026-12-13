@@ -227,6 +227,24 @@ export function buildOpenApiSpec(origin: string = PRODUCT_CONFIG.portalOrigin) {
             '200': { description: '7-day aggregate pulse metrics' }
           }
         }
+      },
+      '/mcp': {
+        post: {
+          operationId: 'mcpJsonRpc',
+          summary: 'Remote Streamable HTTP MCP JSON-RPC 2.0 endpoint (shipfuse_audit_snippet, shipfuse_bill_shock, shipfuse_scan_live_url)',
+          responses: {
+            '200': { description: 'MCP JSON-RPC 2.0 response' }
+          }
+        }
+      },
+      '/.well-known/mcp/server-card.json': {
+        get: {
+          operationId: 'getMcpServerCard',
+          summary: 'MCP server discovery metadata card',
+          responses: {
+            '200': { description: 'MCP Server Card JSON' }
+          }
+        }
       }
     }
   };
@@ -244,6 +262,8 @@ export function buildLlmsTxt(origin: string = PRODUCT_CONFIG.portalOrigin): stri
     `- Version: ${product.version}`,
     `- Portal: ${origin}`,
     `- OpenAPI Spec: ${origin}/openapi.json`,
+    `- Remote MCP Endpoint: ${origin}/mcp (Server Card: ${origin}/.well-known/mcp/server-card.json)`,
+    `- Local MCP Server (Cursor/Claude/Antigravity): npx ${product.npmPackage} mcp`,
     `- Rule Catalog (${totalRules} rules = ${ALL_LOCAL_RULES.length} local + 8 live): ${origin}/rules/`,
     `- CLI: npx ${product.npmPackage} scan`,
     `- IDE Extension: ${marketplace.openVsxUrl}`,

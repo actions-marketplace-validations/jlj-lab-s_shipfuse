@@ -1,8 +1,8 @@
 {
   "name": "shipfuse",
-  "displayName": "JLJ ShipFuse — AI Security, Supabase RLS, Stripe & Bill-Shock Guard",
-  "description": "Pre-Launch Circuit Breaker for Cursor, Windsurf, Antigravity & VS Code. Catch Supabase RLS leaks, Stripe webhook flaws, exposed secrets & runaway OpenAI/Anthropic bill-shock offline with zero telemetry.",
-  "version": "0.1.0",
+  "displayName": "JLJ ShipFuse — Supabase RLS, Stripe Webhook, AI Cost & Security Guard",
+  "description": "Pre-Launch Circuit Breaker for vibe coding in Cursor, Windsurf, Antigravity & VS Code. Catch Supabase RLS leaks, unverified Stripe/Polar webhooks, exposed secrets, MCP risks & runaway OpenAI/Anthropic AI cost bill-shock offline with zero telemetry.",
+  "version": "0.2.0",
   "publisher": "jlj-lab",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -24,14 +24,22 @@
     "supabase",
     "rls",
     "stripe",
+    "webhook",
     "polar",
     "openai",
     "anthropic",
+    "ai-cost",
+    "bill-shock",
+    "rate-limit",
     "cursor",
+    "windsurf",
+    "claude",
+    "lovable",
+    "vibe-coding",
     "nextjs",
     "secrets",
-    "bill-shock",
-    "shipfuse"
+    "mcp",
+    "pre-launch"
   ],
   "engines": {
     "vscode": "^1.90.0"
@@ -70,6 +78,11 @@
         "icon": "$(preview)"
       },
       {
+        "command": "shipfuse.exportDossier",
+        "title": "ShipFuse: Export Signed Launch-Ready Dossier (HTML/PDF)",
+        "icon": "$(export)"
+      },
+      {
         "command": "shipfuse.copyFixPrompt",
         "title": "ShipFuse: Copy AI Fix Prompt"
       },
@@ -103,9 +116,14 @@
           "group": "navigation@2"
         },
         {
-          "command": "shipfuse.activateLicense",
+          "command": "shipfuse.exportDossier",
           "when": "view == shipfuse.fusesView",
           "group": "navigation@3"
+        },
+        {
+          "command": "shipfuse.activateLicense",
+          "when": "view == shipfuse.fusesView",
+          "group": "navigation@4"
         }
       ]
     },

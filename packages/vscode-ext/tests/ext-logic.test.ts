@@ -300,4 +300,18 @@ describe('vscode-ext pure logic & packaging QA', () => {
     expect(bitDepth).toBe(8);
     expect(colorType).toBe(6); // RGBA
   });
+
+  it('12. package.json v0.2.0 exposes exportDossier command and Open VSX high-intent SEO keywords', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(extRoot, 'package.json'), 'utf8')) as {
+      version: string;
+      keywords: string[];
+      contributes: { commands: Array<{ command: string }> };
+    };
+    expect(pkg.version).toBe(PRODUCT_CONFIG.product.version);
+    expect(pkg.keywords).toContain('webhook');
+    expect(pkg.keywords).toContain('vibe-coding');
+    expect(pkg.keywords).toContain('ai-cost');
+    expect(pkg.keywords).toContain('mcp');
+    expect(pkg.contributes.commands.some((c) => c.command === 'shipfuse.exportDossier')).toBe(true);
+  });
 });

@@ -12,6 +12,7 @@ import {
 import { runCli } from '../src/cli.js';
 import { walkWorkspaceFiles } from '../src/fsWalker.js';
 import { readStoredLicense } from '../src/license.js';
+import { handleMcpJsonRpc } from '../src/mcpServer.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const cliPkgRoot = path.resolve(__dirname, '..');
@@ -184,6 +185,7 @@ describe('packages/cli — dist/cli.js subprocess & runCli', () => {
     });
     expect(previewCode).toBe(0);
     expect(previewOut.join('\n')).toContain('Pre-Launch Circuit Breaker Rules');
+    expect(previewOut.join('\n')).toContain('locked on Free Local Guard');
     expect(fs.existsSync(path.join(dir, 'CLAUDE.md'))).toBe(false);
 
     // Licensed (launch_pass) writes both files and exits 0
@@ -347,6 +349,89 @@ describe('packages/cli — dist/cli.js subprocess & runCli', () => {
     const paidBundle = paidOut.join('\n');
     expect(paidBundle).not.toContain('additional fix prompt(s) locked');
     expect(containsUnredactedSecret(paidBundle)).toBe(false);
+  });
+
+  it('fix-plan prioritizes findings and enforces free vs launch_pass gating', async () => {
+    const licenseFile = path.join(makeTempDir(), 'license.json');
+    const freeOut: string[] = [];
+    const freeCode = await runCli(['fix-plan', vulnFixture], {
+      env: { ...process.env, SHIPFUSE_LICENSE_FILE: licenseFile },
+      stdout: (s) => freeOut.push(s)
+    });
+    expect(freeCode).toBe(0);
+    expect(freeOut.join('\n')).toContain('Prioritized Pre-Launch Fix Plan');
+    expect(freeOut.join('\n')).toContain('remediation step(s) locked');
+
+    const paidOut: string[] = [];
+    const paidCode = await runCli(['fix-plan', vulnFixture], {
+      env: {
+        ...process.env,
+        SHIPFUSE_LICENSE_FILE: licenseFile,
+        SHIPFUSE_TEST_TIER: 'launch_pass'
+      },
+      stdout: (s) => paidOut.push(s)
+    });
+    expect(paidCode).toBe(0);
+    expect(paidOut.join('\n')).not.toContain('remediation step(s) locked');
+  });
+
+  it('local stdio MCP server handles initialize, tools/list, shipfuse_scan_workspace, and shipfuse_scan_snippet offline', async () => {
+    const fetchSpy = vi.fn();
+    const licenseFile = path.join(makeTempDir(), 'license.json');
+    const deps = {
+      cwd: monorepoRoot,
+      env: { ...process.env, SHIPFUSE_LICENSE_FILE: licenseFile },
+      fetch: fetchSpy as unknown as typeof fetch
+    };
+
+    const initRes = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 1, method: 'initialize' }, deps);
+    expect((initRes?.result as { serverInfo?: { version?: string } })?.serverInfo?.version).toBe(
+      PRODUCT_CONFIG.product.version
+    );
+
+    const listRes = await handleMcpJsonRpc({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, deps);
+    const tools = (listRes?.result as { tools?: Array<{ name: string }> })?.tools ?? [];
+    expect(tools.map((t) => t.name)).toEqual([
+      'shipfuse_scan_workspace',
+      'shipfuse_scan_snippet',
+      'shipfuse_scan_live_url'
+    ]);
+
+    const scanRes = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'shipfuse_scan_workspace', arguments: { path: 'fixtures/vulnerable-saas' } }
+      },
+      deps
+    );
+    const scanText = (scanRes?.result as { content?: Array<{ text: string }> })?.content?.[0]?.text ?? '';
+    expect(scanText).toContain('NO_GO');
+    expect(containsUnredactedSecret(scanText)).toBe(false);
+
+    const snippetRes = await handleMcpJsonRpc(
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: {
+          name: 'shipfuse_scan_snippet',
+          arguments: {
+            files: [
+              {
+                path: 'supabase/migrations/001.sql',
+                content: 'CREATE TABLE public.orders (id uuid primary key);\nCREATE POLICY "all" ON public.orders FOR SELECT USING (true);'
+              }
+            ]
+          }
+        }
+      },
+      deps
+    );
+    const snippetText = (snippetRes?.result as { content?: Array<{ text: string }> })?.content?.[0]?.text ?? '';
+    expect(snippetText).toContain('SUPA-001');
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
 

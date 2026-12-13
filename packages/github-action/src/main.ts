@@ -3,7 +3,9 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   PR_COMMENT_MARKER,
+  PRODUCT_CONFIG,
   getLicenseVerifyUrl,
+  hasPrivateCiGate,
   renderReceiptMarkdown,
   scanFiles,
   type Finding,
@@ -86,17 +88,27 @@ function writeGithubOutputs(
   fs.appendFileSync(outputFile, `${lines}\n`, 'utf8');
 }
 
-function readPullRequestNumber(eventPath: string | undefined): number | null {
+interface GithubEventMeta {
+  prNumber: number | null;
+  isPrivateRepo: boolean;
+}
+
+function readGithubEventMeta(eventPath: string | undefined): GithubEventMeta {
   if (!eventPath?.trim() || !fs.existsSync(eventPath)) {
-    return null;
+    return { prNumber: null, isPrivateRepo: false };
   }
   try {
     const raw = fs.readFileSync(eventPath, 'utf8');
-    const payload = JSON.parse(raw) as { pull_request?: { number?: unknown } };
+    const payload = JSON.parse(raw) as {
+      pull_request?: { number?: unknown };
+      repository?: { private?: unknown };
+    };
     const num = payload.pull_request?.number;
-    return typeof num === 'number' && Number.isInteger(num) && num > 0 ? num : null;
+    const prNumber = typeof num === 'number' && Number.isInteger(num) && num > 0 ? num : null;
+    const isPrivateRepo = payload.repository?.private === true;
+    return { prNumber, isPrivateRepo };
   } catch {
-    return null;
+    return { prNumber: null, isPrivateRepo: false };
   }
 }
 
@@ -182,24 +194,31 @@ export async function runAction(
 
   const licenseKey = readInput(env, 'license-key');
   const tier = await resolveLicenseTier(licenseKey, fetchImpl, stderr);
+  const eventMeta = readGithubEventMeta(env.GITHUB_EVENT_PATH);
+  const privateAdvisoryMode = eventMeta.isPrivateRepo && !hasPrivateCiGate(tier);
 
   const files = walkWorkspaceFiles(targetDir);
   const report = scanFiles(files, { tier });
-  const markdown = renderReceiptMarkdown(report, {
+  const baseMarkdown = renderReceiptMarkdown(report, {
     includeBadge: true,
     repoSlug: env.GITHUB_REPOSITORY || path.basename(targetDir)
   });
+
+  const markdown = privateAdvisoryMode
+    ? `${baseMarkdown}\n\n> **Private Repository Advisory Mode:** Public open-source repositories remain free forever. Enforcing CI merge blocks (\`fail-on: ${failOnRaw}\`) on private repositories requires **${PRODUCT_CONFIG.pricing.proAgency.name} (${PRODUCT_CONFIG.pricing.proAgency.billingLabel})** → ${PRODUCT_CONFIG.pricing.proAgency.checkoutUrl}\n`
+    : baseMarkdown;
 
   writeGithubOutputs(env.GITHUB_OUTPUT, {
     score: report.score,
     verdict: report.verdict,
     'hourly-blast-usd': report.blastRadius.hourlyUsd,
-    'findings-count': report.findings.length
+    'findings-count': report.findings.length,
+    mode: privateAdvisoryMode ? 'advisory' : 'enforced'
   });
 
   const commentPr = (readInput(env, 'comment-pr') || 'true').toLowerCase() !== 'false';
   const githubToken = readInput(env, 'github-token');
-  const prNumber = readPullRequestNumber(env.GITHUB_EVENT_PATH);
+  const prNumber = eventMeta.prNumber;
   const repoSlug = env.GITHUB_REPOSITORY?.trim();
 
   if (commentPr && githubToken && prNumber !== null && repoSlug && repoSlug.includes('/')) {
@@ -221,6 +240,12 @@ export async function runAction(
   }
 
   stdout(markdown);
+  if (privateAdvisoryMode) {
+    stderr(
+      `ShipFuse Private Repository Advisory Mode: add a ${PRODUCT_CONFIG.pricing.proAgency.name} (${PRODUCT_CONFIG.pricing.proAgency.billingLabel}) license-key to enforce blocking CI exits on private repos.`
+    );
+    return 0;
+  }
   return shouldFailThreshold(report.findings, failOnRaw) ? 1 : 0;
 }
 

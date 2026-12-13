@@ -4,9 +4,10 @@
  * Pure ES2022 TypeScript. Zero external dependencies.
  */
 
-import { PRODUCT_CONFIG, getPortalUrl } from '../config/product.js';
+import { PRODUCT_CONFIG, getPortalUrl, hasCursorRulesGenerator } from '../config/product.js';
 import { redactText } from '../redaction.js';
-import type { CursorRulesOutput, RuleCategory, ScanReport } from '../types.js';
+import { buildUpgradeMessage } from '../scoring.js';
+import type { CursorRulesOutput, LicenseTier, RuleCategory, ScanReport, TieredCursorRulesOutput } from '../types.js';
 
 interface StackGuardrail {
   label: string;
@@ -186,5 +187,91 @@ export function generateCursorRules(input: ScanReport | string[]): CursorRulesOu
     cursorMdc: redactText(cursorLines.join('\n')),
     claudeMd: redactText(claudeLines.join('\n')),
     detectedStack
+  };
+}
+
+function truncateRulesDocument(markdown: string, maxRuleBullets: number, upgradeMessage: string): {
+  text: string;
+  lockedCount: number;
+} {
+  const lines = markdown.split('\n');
+  const kept: string[] = [];
+  let seenBullets = 0;
+  let lockedCount = 0;
+  let inFrontmatter = false;
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (i === 0 && line.trim() === '---') {
+      inFrontmatter = true;
+      kept.push(line);
+      continue;
+    }
+    if (inFrontmatter) {
+      kept.push(line);
+      if (line.trim() === '---') {
+        inFrontmatter = false;
+      }
+      continue;
+    }
+
+    const isRuleBullet = line.startsWith('- ');
+    if (isRuleBullet) {
+      if (seenBullets < maxRuleBullets) {
+        seenBullets += 1;
+        kept.push(line);
+      } else {
+        lockedCount += 1;
+      }
+      continue;
+    }
+
+    if (seenBullets < maxRuleBullets) {
+      kept.push(line);
+    }
+  }
+
+  if (lockedCount > 0) {
+    kept.push(
+      '',
+      `# [${lockedCount} additional stack-specific guardrails locked on ${PRODUCT_CONFIG.pricing.free.name}]`,
+      ...upgradeMessage.split('\n').map((l) => `# ${l}`)
+    );
+  }
+
+  return {
+    text: redactText(kept.join('\n')),
+    lockedCount
+  };
+}
+
+/**
+ * Enforces Option-B tier gating on `.cursor/rules/shipfuse.mdc` and `CLAUDE.md` consistently
+ * across Web Portal, CLI `--preview`, and IDE extension.
+ */
+export function formatCursorRulesForTier(
+  output: CursorRulesOutput,
+  tier: LicenseTier
+): TieredCursorRulesOutput {
+  if (hasCursorRulesGenerator(tier)) {
+    return {
+      ...output,
+      gated: false,
+      lockedRulesCount: 0
+    };
+  }
+
+  const maxBullets = PRODUCT_CONFIG.pricing.free.freeCursorRulesPreviewRules;
+  const upgradeMessage = buildUpgradeMessage('CURSOR-RULES');
+  const mdcPreview = truncateRulesDocument(output.cursorMdc, maxBullets, upgradeMessage);
+  const claudePreview = truncateRulesDocument(output.claudeMd, maxBullets, upgradeMessage);
+
+  return {
+    cursorMdc: mdcPreview.text,
+    claudeMd: claudePreview.text,
+    detectedStack: output.detectedStack,
+    gated: true,
+    lockedRulesCount: Math.max(mdcPreview.lockedCount, claudePreview.lockedCount),
+    upgradeMessage
   };
 }

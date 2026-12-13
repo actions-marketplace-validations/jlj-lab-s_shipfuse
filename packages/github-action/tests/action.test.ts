@@ -271,4 +271,57 @@ describe('packages/github-action — PR Ship-Gate', () => {
     expect(code).toBe(2);
     expect(err.join('\n')).toContain('does not exist');
   });
+
+  it('runs private repositories in non-blocking advisory mode without pro_agency license and enforces blocking with pro_agency', async () => {
+    const tmp = makeTempDir();
+    const outputFile = path.join(tmp, 'github_output.txt');
+    const eventFile = path.join(tmp, 'private_event.json');
+    fs.writeFileSync(
+      eventFile,
+      JSON.stringify({ pull_request: { number: 99 }, repository: { private: true } }),
+      'utf8'
+    );
+
+    const outFree: string[] = [];
+    const errFree: string[] = [];
+    const freeCode = await runAction(
+      {
+        GITHUB_WORKSPACE: monorepoRoot,
+        GITHUB_REPOSITORY: 'acme/private-saas',
+        GITHUB_OUTPUT: outputFile,
+        GITHUB_EVENT_PATH: eventFile,
+        INPUT_PATH: 'fixtures/vulnerable-saas',
+        'INPUT_FAIL-ON': 'critical'
+      },
+      vi.fn() as unknown as typeof fetch,
+      { stdout: (s) => outFree.push(s), stderr: (s) => errFree.push(s) }
+    );
+
+    expect(freeCode).toBe(0);
+    expect(outFree.join('\n')).toContain('Private Repository Advisory Mode');
+    expect(parseGithubOutputs(outputFile).mode).toBe('advisory');
+
+    const outputPro = path.join(tmp, 'github_output_pro.txt');
+    const proFetch = vi.fn(async () =>
+      new Response(
+        JSON.stringify({ ok: true, valid: true, status: 'granted', tier: 'pro_agency' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    const proCode = await runAction(
+      {
+        GITHUB_WORKSPACE: monorepoRoot,
+        GITHUB_REPOSITORY: 'acme/private-saas',
+        GITHUB_OUTPUT: outputPro,
+        GITHUB_EVENT_PATH: eventFile,
+        INPUT_PATH: 'fixtures/vulnerable-saas',
+        'INPUT_FAIL-ON': 'critical',
+        'INPUT_LICENSE-KEY': 'SFPRO-VALID-TEAM-KEY'
+      },
+      proFetch as unknown as typeof fetch,
+      { stdout: () => {} }
+    );
+    expect(proCode).toBe(1);
+    expect(parseGithubOutputs(outputPro).mode).toBe('enforced');
+  });
 });

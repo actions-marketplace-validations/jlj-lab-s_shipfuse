@@ -21,6 +21,8 @@ export default defineConfig({
       runWorkerFirst: [
         '/',
         '/api/*',
+        '/mcp',
+        '/.well-known/*',
         '/openapi.json',
         '/llms.txt',
         '/tools/*',

@@ -1,0 +1,38 @@
+name: CI — Build & Deterministic QA
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build all packages (portable)
+        run: |
+          npx tsc -p packages/core/tsconfig.json
+          node packages/cli/scripts/build-cli.mjs
+          node packages/github-action/scripts/build-action.mjs
+          node packages/vscode-ext/scripts/build-ext.mjs
+          node packages/worker/scripts/build-site.mjs
+          node packages/worker/scripts/build-worker.mjs
+
+      - name: Run full Vitest suite
+        run: npx vitest run
+
+      - name: Smoke test CLI on fixtures
+        run: |
+          node packages/cli/dist/cli.js scan fixtures/clean-saas --fail-on=critical
+          node packages/cli/dist/cli.js --version

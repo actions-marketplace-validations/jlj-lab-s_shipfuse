@@ -14,10 +14,10 @@ import {
   type LicenseTier,
   type ScanReport
 } from '../src/index.js';
-import { buildFixPrompt, formatFixPromptsBundle } from '../src/generators/fixPrompts.js';
+import { buildFixPrompt, formatFixPlanMarkdown, formatFixPromptsBundle } from '../src/generators/fixPrompts.js';
 import { getPatchTemplate } from '../src/generators/patches.js';
-import { generateCursorRules } from '../src/generators/cursorRules.js';
-import { renderReceiptHtml } from '../src/renderers/receiptHtml.js';
+import { formatCursorRulesForTier, generateCursorRules } from '../src/generators/cursorRules.js';
+import { computeDossierIntegrityStamp, renderReceiptHtml } from '../src/renderers/receiptHtml.js';
 import {
   PR_COMMENT_MARKER,
   renderReceiptMarkdown,
@@ -390,5 +390,43 @@ describe('Generators & Renderers (W1-C)', () => {
       expect(out).toContain(PRODUCT_CONFIG.pricing.launchPass.billingLabel);
       expect(out).toContain(PRODUCT_CONFIG.pricing.launchPass.checkoutUrl);
     }
+  });
+
+  it('truncates cursorRules on free tier via formatCursorRulesForTier and unlocks completely on launch_pass', () => {
+    const report = makeReport('launch_pass');
+    const raw = generateCursorRules(report);
+    const freeTiered = formatCursorRulesForTier(raw, 'free');
+    expect(freeTiered.gated).toBe(true);
+    expect(freeTiered.lockedRulesCount).toBeGreaterThan(0);
+    expect(freeTiered.cursorMdc).toContain('locked on Free Local Guard');
+    expect(freeTiered.cursorMdc).toContain(PRODUCT_CONFIG.pricing.launchPass.checkoutUrl);
+    expect(freeTiered.cursorMdc.length).toBeLessThan(raw.cursorMdc.length);
+
+    const proTiered = formatCursorRulesForTier(raw, 'launch_pass');
+    expect(proTiered.gated).toBe(false);
+    expect(proTiered.lockedRulesCount).toBe(0);
+    expect(proTiered.cursorMdc).toBe(raw.cursorMdc);
+    expect(proTiered.claudeMd).toBe(raw.claudeMd);
+  });
+
+  it('embeds deterministic integrity stamp on unlocked HTML dossiers and generates prioritized fix-plan', () => {
+    const freeReport = makeReport('free');
+    const paidReport = makeReport('launch_pass');
+    const stamp1 = computeDossierIntegrityStamp(paidReport);
+    const stamp2 = computeDossierIntegrityStamp(paidReport);
+    expect(stamp1).toMatch(/^SF-[0-9A-F]{16}$/);
+    expect(stamp1).toBe(stamp2);
+
+    const freeHtml = renderReceiptHtml(freeReport);
+    const paidHtml = renderReceiptHtml(paidReport);
+    expect(freeHtml).not.toContain(`Stamp: <code>${stamp1}</code>`);
+    expect(paidHtml).toContain(`Stamp: <code>${stamp1}</code>`);
+
+    const freePlan = formatFixPlanMarkdown(freeReport, 'demo-app');
+    const paidPlan = formatFixPlanMarkdown(paidReport, 'demo-app');
+    expect(freePlan).toContain('Execution Checklist');
+    expect(freePlan).toContain('remediation step(s) locked');
+    expect(paidPlan).not.toContain('remediation step(s) locked');
+    expect(paidPlan).toContain('Fix [SUPA-001]');
   });
 });

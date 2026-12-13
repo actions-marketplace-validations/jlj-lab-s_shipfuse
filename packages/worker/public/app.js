@@ -187,6 +187,7 @@
               a.href = urlMatch[2];
               a.target = '_blank';
               a.rel = 'noopener noreferrer';
+              a.setAttribute('data-checkout', '1');
               row.appendChild(a);
               upBox.appendChild(row);
             } else {
@@ -273,13 +274,145 @@
               showError(resultBox, res.data.error || 'Demo audit failed.');
               return;
             }
-            renderReport(resultBox, res.data.report, 'Sample Vulnerable SaaS Receipt');
+            renderReport(resultBox, res.data.report, 'Live API Demo Audit Receipt');
           })
           .catch(function () {
             showError(resultBox, 'Demo audit failed.');
           });
       });
     }
+
+    // Mode tabs (Live URL vs Paste Code) on home page
+    var modeButtons = document.querySelectorAll('.mode-btn[data-home-mode]');
+    var urlPane = document.getElementById('home-mode-url');
+    var codePane = document.getElementById('home-mode-code');
+    modeButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var mode = btn.getAttribute('data-home-mode');
+        modeButtons.forEach(function (b) {
+          var active = b === btn;
+          b.classList.toggle('active', active);
+          b.setAttribute('aria-selected', active ? 'true' : 'false');
+        });
+        if (urlPane) urlPane.classList.toggle('hidden', mode !== 'url');
+        if (codePane) codePane.classList.toggle('hidden', mode !== 'code');
+      });
+    });
+
+    // Home inline paste-code auditor
+    var homeCodeForm = document.getElementById('home-code-form');
+    var homeCodePath = document.getElementById('home-code-path');
+    var homeCodeInput = document.getElementById('home-code-input');
+    var homeCodeSample = document.getElementById('home-code-sample');
+    var HOME_SAMPLES = {
+      'supabase/migrations/001_init.sql':
+        'CREATE TABLE public.invoices (\n  id uuid PRIMARY KEY,\n  user_id uuid NOT NULL,\n  amount_cents int NOT NULL\n);\n\nCREATE POLICY "open_read" ON public.invoices FOR SELECT USING (true);',
+      'app/api/chat/route.ts':
+        "import OpenAI from 'openai';\nconst openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });\nexport async function POST(req: Request) {\n  const { prompt } = await req.json();\n  const res = await openai.chat.completions.create({ model: 'gpt-4o', messages: [{ role: 'user', content: prompt }] });\n  return Response.json(res);\n}",
+      'app/api/webhooks/stripe/route.ts':
+        "export async function POST(req: Request) {\n  const event = await req.json();\n  if (event.type === 'checkout.session.completed') {\n    await db.users.update({ where: { id: event.userId }, data: { isPro: true } });\n  }\n  return Response.json({ ok: true });\n}",
+      'app/actions/billing.ts':
+        "'use server';\nexport async function grantPlan(userId: string) {\n  await db.users.update({ where: { id: userId }, data: { isPro: true } });\n}",
+      '.mcp.json':
+        '{\n  "mcpServers": {\n    "github": {\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-github"],\n      "env": { "GITHUB_TOKEN": "' +
+        'ghp' +
+        '_demo1234567890abcdef1234567890abcd" }\n    }\n  }\n}'
+    };
+
+    if (homeCodeSample && homeCodeInput && homeCodePath) {
+      homeCodeSample.addEventListener('click', function () {
+        var key = homeCodePath.value;
+        homeCodeInput.value = HOME_SAMPLES[key] || HOME_SAMPLES['supabase/migrations/001_init.sql'];
+      });
+    }
+
+    if (homeCodeForm && homeCodeInput && homeCodePath) {
+      homeCodeForm.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var code = homeCodeInput.value;
+        if (!code.trim()) {
+          showError(resultBox, 'Paste source code or click Load Vulnerable Sample first.');
+          return;
+        }
+        pingTelemetry('file_drop');
+        showError(resultBox, 'Auditing pasted code in memory (zero retention)...');
+        postJson('/api/v1/scan-files', {
+          files: [{ path: homeCodePath.value, content: code }]
+        })
+          .then(function (res) {
+            if (!res.ok || !res.data.ok) {
+              showError(resultBox, res.data.error || 'Code audit failed.');
+              return;
+            }
+            renderReport(resultBox, res.data.report, 'Inline Audit · ' + homeCodePath.value);
+          })
+          .catch(function () {
+            showError(resultBox, 'Network error during code audit.');
+          });
+      });
+    }
+
+    // Pre-loaded static visual Blast-Radius Receipt (0 network calls -> does NOT inflate toolRuns telemetry)
+    var STATIC_SAMPLE_REPORT = {
+      score: 12,
+      verdict: 'NO_GO',
+      tierApplied: 'free',
+      detectedStack: ['nextjs', 'supabase', 'stripe', 'openai'],
+      blastRadius: { hourlyUsd: 142.5, dailyUsd: 3420.0 },
+      categories: {
+        COST: { status: 'BLOWN' },
+        SUPA: { status: 'BLOWN' },
+        PAY: { status: 'BLOWN' },
+        APP: { status: 'WARN' },
+        LIVE: { status: 'SAFE' }
+      },
+      findings: [
+        {
+          ruleId: 'COST-001',
+          severity: 'CRITICAL',
+          title: 'Unthrottled Public AI Route (No Rate Limit)',
+          filePath: 'app/api/chat/route.ts',
+          line: 5,
+          message:
+            'Public POST route invokes OpenAI gpt-4o without rate limiting, auth verification, or max_tokens cap (~$142.50/hr at 100 req/min).',
+          snippet: "openai.chat.completions.create({ model: 'gpt-4o', messages: [{ role: 'user', content: prompt }] })",
+          fixPrompt:
+            'Add per-IP/user sliding-window rate limiting (e.g. Upstash Ratelimit), verify session with getUser(), and enforce max_tokens <= 1024 on app/api/chat/route.ts:5.',
+          gated: false
+        },
+        {
+          ruleId: 'SUPA-002',
+          severity: 'CRITICAL',
+          title: 'Permissive Supabase RLS Policy USING (true)',
+          filePath: 'supabase/migrations/001_init.sql',
+          line: 2,
+          message:
+            'Table public.invoices allows any anonymous or cross-tenant caller to read every customer row via USING (true).',
+          snippet: 'CREATE POLICY "open_read" ON public.invoices FOR SELECT USING (true);',
+          fixPrompt:
+            '[ShipFuse Free Tier — 1st Fix Prompt unlocked above; SUPA-002 fix locked]\nUnlock unlimited AI Fix Prompts, SQL/Stripe patches & signed Audit Dossiers:\n- Indie Launch Pass ($12 one-time): https://buy.polar.sh/polar_cl_fRTeD96g2WYTeynvt15JqbkTl2DHtQFISdAOb3yd4UV\n- Pro / Agency ($9/mo): https://buy.polar.sh/polar_cl_vvi5AfK8kAZorT4Uno9VmlKtkwOhOZeIF2F0y1bWx7D',
+          gated: true
+        },
+        {
+          ruleId: 'PAY-002',
+          severity: 'CRITICAL',
+          title: 'Stripe Webhook Missing Raw-Body Signature Verification',
+          filePath: 'app/api/webhooks/stripe/route.ts',
+          line: 2,
+          message:
+            'Webhook parses req.json() without verifying stripe-signature via stripe.webhooks.constructEvent(await req.text(), sig, secret). Anyone can forge checkout.session.completed.',
+          snippet: 'const event = await req.json();',
+          fixPrompt:
+            '[ShipFuse Free Tier — 1st Fix Prompt unlocked above; PAY-002 fix locked]\nUnlock unlimited AI Fix Prompts, SQL/Stripe patches & signed Audit Dossiers:\n- Indie Launch Pass ($12 one-time): https://buy.polar.sh/polar_cl_fRTeD96g2WYTeynvt15JqbkTl2DHtQFISdAOb3yd4UV\n- Pro / Agency ($9/mo): https://buy.polar.sh/polar_cl_vvi5AfK8kAZorT4Uno9VmlKtkwOhOZeIF2F0y1bWx7D',
+          gated: true
+        }
+      ]
+    };
+    renderReport(
+      resultBox,
+      STATIC_SAMPLE_REPORT,
+      'Sample Vulnerable SaaS Receipt — Enter your URL or paste code above to scan your own app'
+    );
   }
 
   function initCodeAuditorTool(cfg) {
@@ -389,6 +522,9 @@
     var copyClaude = document.getElementById('copy-claude-btn');
     if (!form || !mdcOut || !claudeOut) return;
 
+    var upgradeBanner = document.getElementById('cursor-upgrade-banner');
+    var upgradeText = document.getElementById('cursor-upgrade-text');
+
     function generate() {
       var boxes = form.querySelectorAll('input[name="stack"]:checked');
       var stack = [];
@@ -400,6 +536,18 @@
           if (!res.ok || !res.data.ok) return;
           mdcOut.textContent = res.data.cursorMdc || '';
           claudeOut.textContent = res.data.claudeMd || '';
+          var isGated = Boolean(res.data.gated);
+          if (upgradeBanner) {
+            upgradeBanner.classList.toggle('hidden', !isGated);
+          }
+          if (upgradeText && isGated) {
+            upgradeText.textContent =
+              'Free preview shows 3 guardrails (' +
+              String(res.data.lockedRulesCount || 0) +
+              ' stack-specific rules locked). Activate a license key or unlock the full pack:';
+          }
+          if (copyMdc) copyMdc.textContent = isGated ? 'Copy Preview .mdc' : 'Copy Full .mdc';
+          if (copyClaude) copyClaude.textContent = isGated ? 'Copy Preview CLAUDE.md' : 'Copy Full CLAUDE.md';
         })
         .catch(function () {});
     }
@@ -473,10 +621,13 @@
   }
 
   function initCheckoutTracking() {
-    document.querySelectorAll('a[data-checkout="1"]').forEach(function (link) {
-      link.addEventListener('click', function () {
+    document.addEventListener('click', function (ev) {
+      var target = ev.target;
+      if (!target || typeof target.closest !== 'function') return;
+      var link = target.closest('a[data-checkout="1"], a[href^="https://buy.polar.sh/"]');
+      if (link) {
         pingTelemetry('checkout_click');
-      });
+      }
     });
   }
 

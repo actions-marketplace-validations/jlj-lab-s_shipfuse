@@ -8,12 +8,14 @@ import {
   MODEL_PRICING_TABLE,
   PRODUCT_CONFIG,
   calculateBillShock,
+  formatCursorRulesForTier,
   generateCursorRules,
   scanFiles,
   type LicenseTier,
   type ScanFileInput
 } from '@jlj-lab/shipfuse-core';
 import { scanLiveUrl } from './liveScanner.js';
+import { buildMcpServerCard, handleRemoteMcpRpc } from './mcp.js';
 import { buildLlmsTxt, buildOpenApiSpec } from './openapi.js';
 import { verifyPolarLicense } from './polar.js';
 import {
@@ -205,6 +207,47 @@ export async function handleRequest(
     );
   }
 
+  // GET /.well-known/mcp/server-card.json
+  if (method === 'GET' && path === '/.well-known/mcp/server-card.json') {
+    return jsonResponse(buildMcpServerCard(PRODUCT_CONFIG.portalOrigin));
+  }
+
+  // POST /mcp (Remote Streamable HTTP MCP)
+  if (path === '/mcp') {
+    if (method !== 'POST') {
+      return jsonResponse(
+        {
+          ok: false,
+          error: 'Method Not Allowed. Send MCP JSON-RPC 2.0 POST requests to /mcp.',
+          serverCard: `${PRODUCT_CONFIG.portalOrigin}/.well-known/mcp/server-card.json`
+        },
+        405,
+        { Allow: 'POST, OPTIONS' }
+      );
+    }
+    const auth = await resolveOptionalAuthTier(request, env, fetchImpl);
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, error: auth.error }, auth.status);
+    }
+    const body = await parseJsonBody<{
+      jsonrpc?: string;
+      id?: string | number | null;
+      method?: string;
+      params?: Record<string, unknown>;
+    }>(request, PRODUCT_CONFIG.quotas.maxFileSizeBytes + 32_768);
+    if (!body) {
+      return jsonResponse(
+        { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Invalid JSON-RPC payload.' } },
+        400
+      );
+    }
+    const mcpResult = await handleRemoteMcpRpc(body, { tier: auth.tier, fetchImpl });
+    if (body.method === 'tools/call') {
+      track(ctx, recordMetric(env.TELEMETRY_KV, PRODUCT_CONFIG.product.slug, 'mcpCalls'));
+    }
+    return jsonResponse(mcpResult.payload, mcpResult.status);
+  }
+
   // POST /api/v1/scan-url
   if (method === 'POST' && path === '/api/v1/scan-url') {
     const auth = await resolveOptionalAuthTier(request, env, fetchImpl);
@@ -314,7 +357,9 @@ export async function handleRequest(
     return jsonResponse({
       ok: true,
       report,
-      ...(body.includeCursorRules ? { cursorRules: generateCursorRules(report) } : {})
+      ...(body.includeCursorRules
+        ? { cursorRules: formatCursorRulesForTier(generateCursorRules(report), auth.tier) }
+        : {})
     });
   }
 
@@ -367,15 +412,26 @@ export async function handleRequest(
 
   // POST /api/v1/cursor-rules
   if (method === 'POST' && path === '/api/v1/cursor-rules') {
+    const auth = await resolveOptionalAuthTier(request, env, fetchImpl);
+    if (!auth.ok) {
+      return jsonResponse({ ok: false, error: auth.error }, auth.status);
+    }
     const body = await parseJsonBody<{ stack?: unknown }>(request, 16_384);
     const rawStack = Array.isArray(body?.stack)
       ? body.stack.filter((s): s is string => typeof s === 'string').slice(0, 20)
       : [];
-    const output = generateCursorRules(rawStack);
+    const output = formatCursorRulesForTier(generateCursorRules(rawStack), auth.tier);
     track(ctx, recordMetric(env.TELEMETRY_KV, PRODUCT_CONFIG.product.slug, 'toolRuns'));
     return jsonResponse({
       ok: true,
-      ...output
+      tierApplied: auth.tier,
+      ...output,
+      ...(output.gated
+        ? {
+            checkoutUrl: PRODUCT_CONFIG.pricing.launchPass.checkoutUrl,
+            proCheckoutUrl: PRODUCT_CONFIG.pricing.proAgency.checkoutUrl
+          }
+        : {})
     });
   }
 

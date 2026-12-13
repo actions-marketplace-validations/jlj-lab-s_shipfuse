@@ -114,3 +114,74 @@ export function formatFixPromptsBundle(report: ScanReport): string {
 
   return redactText(sections.join('\n'));
 }
+
+/**
+ * Formats a prioritized, multi-file pre-launch remediation plan sorted by $/hr blast-radius
+ * impact and severity, with deterministic patch snippets and verification checklist.
+ */
+export function formatFixPlanMarkdown(report: ScanReport, projectName = 'Workspace'): string {
+  const { launchPass, proAgency, free } = PRODUCT_CONFIG.pricing;
+  const unlimited = hasUnlimitedFixPrompts(report.tierApplied);
+  const prioritized = [...report.findings].sort((a, b) => {
+    const costDiff = (b.estimatedHourlyUsd ?? 0) - (a.estimatedHourlyUsd ?? 0);
+    if (costDiff !== 0) return costDiff;
+    return 0;
+  });
+
+  const lines: string[] = [
+    `# ${PRODUCT_CONFIG.product.name} — Prioritized Pre-Launch Fix Plan (${projectName})`,
+    '',
+    `- **Verdict:** \`${report.verdict}\` (${report.score}/100)`,
+    `- **Est. AI DDoS Blast Radius:** \`$${report.blastRadius.hourlyUsd.toFixed(2)}/hr\` (\`$${report.blastRadius.dailyUsd.toFixed(2)}/day\`)`,
+    `- **Detected Stack:** ${report.detectedStack.length ? report.detectedStack.join(', ') : 'general'}`,
+    `- **Tier Applied:** \`${report.tierApplied}\``,
+    ''
+  ];
+
+  if (prioritized.length === 0) {
+    lines.push('All 4 local circuit breakers are `SAFE`. Ready to ship.');
+    return redactText(lines.join('\n'));
+  }
+
+  lines.push('## Execution Checklist (Highest Financial & Security Impact First)', '');
+  prioritized.forEach((f, idx) => {
+    const costTag =
+      typeof f.estimatedHourlyUsd === 'number' && f.estimatedHourlyUsd > 0
+        ? ` · ~$${f.estimatedHourlyUsd.toFixed(2)}/hr`
+        : '';
+    lines.push(`- [ ] **#${idx + 1} [${f.severity}] ${f.ruleId}** — \`${f.filePath}:${f.line}\`${costTag}: ${f.title}`);
+  });
+
+  let lockedCount = 0;
+  prioritized.forEach((f, idx) => {
+    const isLocked = !unlimited && (Boolean(f.gated) || idx >= free.freeFixPrompts);
+    lines.push('', '---', `### Step ${idx + 1}: [${f.severity}] ${f.ruleId} — \`${f.filePath}:${f.line}\``);
+    if (isLocked) {
+      lockedCount += 1;
+      lines.push('', buildUpgradeMessage(f.ruleId));
+    } else {
+      const unlocked: Finding = { ...f, gated: false };
+      lines.push('', buildFixPrompt(unlocked, report.detectedStack));
+    }
+  });
+
+  lines.push(
+    '',
+    '---',
+    '## Final Verification Gate',
+    '```bash',
+    `npx ${PRODUCT_CONFIG.product.npmPackage} scan . --fail-on=critical`,
+    '```'
+  );
+
+  if (lockedCount > 0) {
+    lines.push(
+      '',
+      `> **${lockedCount} remediation step(s) locked on ${free.name}.**`,
+      `> - **${launchPass.name} (${launchPass.billingLabel}):** ${launchPass.checkoutUrl}`,
+      `> - **${proAgency.name} (${proAgency.billingLabel}):** ${proAgency.checkoutUrl}`
+    );
+  }
+
+  return redactText(lines.join('\n'));
+}
