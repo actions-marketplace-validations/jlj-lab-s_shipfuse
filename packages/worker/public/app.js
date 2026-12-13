@@ -1,8 +1,8 @@
-/* JLJ ShipFuse — CSP-Safe Client Controller (zero eval, zero inline styles, zero innerHTML XSS) */
+/* JLJ ShipFuse — CSP-Safe Client Controller (Obsidian Circuit Breaker UI) */
 (function () {
   'use strict';
 
-  var STORAGE_THEME = 'jlj-theme';
+  var STORAGE_THEME = 'shipfuse-theme';
   var STORAGE_KEY = 'shipfuse_license_key';
   var STORAGE_TIER = 'shipfuse_license_tier';
   var STORAGE_SEEN = 'shipfuse_seen_v1';
@@ -24,16 +24,17 @@
   }
 
   function initTheme() {
-    var saved = 'light';
+    var saved = 'dark';
     try {
       var s = localStorage.getItem(STORAGE_THEME);
       if (s === 'light' || s === 'dark') saved = s;
     } catch (_e) {}
     document.documentElement.setAttribute('data-theme', saved);
 
-    document.querySelectorAll('.theme-opt[data-set-theme]').forEach(function (btn) {
+    document.querySelectorAll('[data-toggle-theme="1"]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        setTheme(btn.getAttribute('data-set-theme'));
+        var cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+        setTheme(cur === 'dark' ? 'light' : 'dark');
       });
     });
   }
@@ -43,13 +44,16 @@
       btn.addEventListener('click', function () {
         var text = btn.getAttribute('data-copy-text') || '';
         if (!text || !navigator.clipboard) return;
-        navigator.clipboard.writeText(text).then(function () {
-          var prev = btn.textContent;
-          btn.textContent = 'Copied';
-          setTimeout(function () {
-            btn.textContent = prev;
-          }, 1600);
-        }).catch(function () {});
+        navigator.clipboard
+          .writeText(text)
+          .then(function () {
+            var prev = btn.textContent;
+            btn.textContent = 'Copied';
+            setTimeout(function () {
+              btn.textContent = prev;
+            }, 1600);
+          })
+          .catch(function () {});
       });
     });
   }
@@ -99,18 +103,22 @@
     }
   }
 
-  function renderReport(container, report, subtitle) {
+  function formatUsd(val) {
+    return '$' + Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function renderReport(container, report, titleText, subText) {
     if (!container || !report) return;
     clearNode(container);
     container.classList.remove('hidden');
 
-    var header = el('div', 'report-header');
-    var titleWrap = el('div');
-    titleWrap.appendChild(el('strong', '', subtitle || 'Fuse Audit Receipt'));
-    titleWrap.appendChild(
-      el('div', 'scanner-meta', 'Stack: ' + (report.detectedStack && report.detectedStack.length ? report.detectedStack.join(', ') : 'general') + ' · Tier: ' + report.tierApplied)
-    );
-    header.appendChild(titleWrap);
+    var bar = el('div', 'receipt-bar');
+    var left = el('div');
+    left.appendChild(el('span', 'receipt-title', titleText || 'Audit Receipt'));
+    if (subText) {
+      left.appendChild(el('span', 'receipt-sub', subText));
+    }
+    bar.appendChild(left);
 
     var verdictCls =
       report.verdict === 'SHIP_READY'
@@ -118,24 +126,22 @@
         : report.verdict === 'WARN'
           ? 'verdict-badge verdict-warn'
           : 'verdict-badge verdict-nogo';
-    header.appendChild(el('span', verdictCls, report.verdict.replace('_', ' ')));
-    container.appendChild(header);
+    bar.appendChild(el('span', verdictCls, report.verdict.replace('_', ' ')));
+    container.appendChild(bar);
 
-    function formatUsd(val) {
-      return '$' + Number(val || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    }
-
-    var kpis = el('div', 'kpi-row');
+    var hourly = report.blastRadius ? report.blastRadius.hourlyUsd : 0;
+    var daily = report.blastRadius ? report.blastRadius.dailyUsd : 0;
+    var kpis = el('div', 'kpi-strip');
     var items = [
-      { label: 'Fuse Score', value: String(report.score) + '/100' },
-      { label: 'Findings', value: String(report.findings ? report.findings.length : 0) },
-      { label: 'Blast Radius / hr', value: formatUsd(report.blastRadius ? report.blastRadius.hourlyUsd : 0) },
-      { label: 'Blast Radius / day', value: formatUsd(report.blastRadius ? report.blastRadius.dailyUsd : 0) }
+      { label: 'Score', value: String(report.score) + '/100', danger: report.score < 60 },
+      { label: 'Findings', value: String(report.findings ? report.findings.length : 0), danger: false },
+      { label: 'Blast Radius / hr', value: formatUsd(hourly), danger: hourly > 0 },
+      { label: 'Blast Radius / day', value: formatUsd(daily), danger: false }
     ];
     items.forEach(function (item) {
       var box = el('div', 'kpi-box');
       box.appendChild(el('div', 'kpi-label', item.label));
-      box.appendChild(el('div', 'kpi-value', item.value));
+      box.appendChild(el('div', item.danger ? 'kpi-value kpi-value-danger' : 'kpi-value', item.value));
       kpis.appendChild(box);
     });
     container.appendChild(kpis);
@@ -146,64 +152,77 @@
         var c = report.categories[cat];
         if (!c) return;
         var st = c.status || 'SAFE';
-        var pill = el('span', 'fuse-pill fuse-' + st.toLowerCase(), cat + ': ' + st);
-        fuseBar.appendChild(pill);
+        fuseBar.appendChild(el('span', 'fuse-pill fuse-' + st.toLowerCase(), cat + ' · ' + st));
       });
       container.appendChild(fuseBar);
     }
 
     if (!report.findings || report.findings.length === 0) {
-      container.appendChild(el('div', 'status-banner', 'All checked fuses passed. 0 vulnerabilities detected.'));
+      container.appendChild(el('div', 'status-banner', 'All fuses SAFE — 0 findings detected.'));
       return;
     }
 
     var list = el('div', 'finding-list');
-    report.findings.forEach(function (f) {
-      var card = el('div', 'finding-item');
-      var top = el('div', 'finding-top');
-      top.appendChild(el('span', 'sev-pill sev-' + f.severity, f.severity));
-      top.appendChild(el('span', 'tag', f.ruleId));
-      top.appendChild(el('span', 'finding-title', f.title));
-      card.appendChild(top);
+    report.findings.forEach(function (f, idx) {
+      var row = el('details', 'finding-row');
+      if (idx === 0) {
+        row.setAttribute('open', '');
+      }
 
-      card.appendChild(el('div', 'scanner-meta', f.filePath + ':' + f.line));
-      card.appendChild(el('p', 'finding-msg', f.message));
+      var summary = el('summary', 'finding-summary');
+      var sumLeft = el('div', 'finding-summary-left');
+      sumLeft.appendChild(el('span', 'sev-pill sev-' + f.severity, f.severity));
+      sumLeft.appendChild(el('span', 'tag', f.ruleId));
+      sumLeft.appendChild(el('span', 'finding-title', f.title));
+      summary.appendChild(sumLeft);
+
+      var sumRight = el('div', 'finding-summary-right');
+      sumRight.appendChild(el('span', '', f.filePath + ':' + f.line));
+      if (f.gated) {
+        sumRight.appendChild(el('span', 'lock-chip', 'Launch Pass'));
+      }
+      summary.appendChild(sumRight);
+      row.appendChild(summary);
+
+      var detail = el('div', 'finding-detail');
+      detail.appendChild(el('p', 'finding-msg', f.message));
       if (f.snippet) {
-        card.appendChild(el('pre', 'code-block', f.snippet));
+        detail.appendChild(el('pre', 'code-block', f.snippet));
       }
       if (f.fixPrompt) {
-        var promptLabel = el('div', 'field-label', f.gated ? 'Remediation Upgrade' : 'AI Fix Prompt');
-        card.appendChild(promptLabel);
         if (f.gated) {
           var upBox = el('div', 'upgrade-inline');
-          String(f.fixPrompt).split('\n').forEach(function (line) {
-            var trimmed = line.trim();
-            if (!trimmed) return;
-            var urlMatch = trimmed.match(/^(.*?)(https:\/\/buy\.polar\.sh\/[^\s]+)$/);
-            if (urlMatch) {
-              var row = el('div', 'upgrade-inline-row');
-              row.appendChild(el('span', '', urlMatch[1].replace(/:\s*$/, ' ')));
-              var a = el('a', 'btn btn-primary btn-sm', 'Unlock on Polar');
-              a.href = urlMatch[2];
-              a.target = '_blank';
-              a.rel = 'noopener noreferrer';
-              a.setAttribute('data-checkout', '1');
-              row.appendChild(a);
-              upBox.appendChild(row);
-            } else {
-              upBox.appendChild(el('div', 'scanner-meta', trimmed));
-            }
-          });
-          card.appendChild(upBox);
+          String(f.fixPrompt)
+            .split('\n')
+            .forEach(function (line) {
+              var trimmed = line.trim();
+              if (!trimmed) return;
+              var urlMatch = trimmed.match(/^(.*?)(https:\/\/buy\.polar\.sh\/[^\s]+)$/);
+              if (urlMatch) {
+                var uRow = el('div', 'upgrade-inline-row');
+                uRow.appendChild(el('span', '', urlMatch[1].replace(/^[-\s]+/, '').replace(/:\s*$/, '')));
+                var a = el('a', 'btn btn-primary btn-sm', 'Unlock on Polar');
+                a.href = urlMatch[2];
+                a.target = '_blank';
+                a.rel = 'noopener noreferrer';
+                a.setAttribute('data-checkout', '1');
+                uRow.appendChild(a);
+                upBox.appendChild(uRow);
+              }
+            });
+          detail.appendChild(upBox);
         } else {
-          card.appendChild(el('pre', 'code-block', f.fixPrompt));
+          detail.appendChild(el('div', 'field-label', 'AI Fix Prompt'));
+          detail.appendChild(el('pre', 'code-block', f.fixPrompt));
         }
       }
       if (f.patchSnippet) {
-        card.appendChild(el('div', 'field-label', 'Patch Snippet'));
-        card.appendChild(el('pre', 'code-block', f.patchSnippet));
+        detail.appendChild(el('div', 'field-label', 'Patch Snippet'));
+        detail.appendChild(el('pre', 'code-block', f.patchSnippet));
       }
-      list.appendChild(card);
+
+      row.appendChild(detail);
+      list.appendChild(row);
     });
     container.appendChild(list);
   }
@@ -226,17 +245,17 @@
       ev.preventDefault();
       var target = input.value.trim();
       if (!target) {
-        showError(resultBox, 'Enter an https:// URL to run a live fuse check.');
+        showError(resultBox, 'Enter an https:// URL to scan.');
         return;
       }
-      showError(resultBox, 'Running passive SSRF-protected scan...');
+      showError(resultBox, 'Running passive SSRF-safe scan...');
       postJson('/api/v1/scan-url', { url: target })
         .then(function (res) {
           if (!res.ok || !res.data.ok) {
             showError(resultBox, res.data.error || 'Live scan failed.');
             return;
           }
-          renderReport(resultBox, res.data.report, 'Live URL Receipt · ' + res.data.scannedOrigin);
+          renderReport(resultBox, res.data.report, 'Live Receipt', res.data.scannedOrigin);
         })
         .catch(function () {
           showError(resultBox, 'Network error while contacting ShipFuse scanner.');
@@ -245,7 +264,7 @@
 
     if (demoBtn) {
       demoBtn.addEventListener('click', function () {
-        showError(resultBox, 'Running sample SaaS circuit-breaker audit...');
+        showError(resultBox, 'Auditing vulnerable sample...');
         var demoFiles = [
           {
             path: 'app/api/chat/route.ts',
@@ -274,7 +293,7 @@
               showError(resultBox, res.data.error || 'Demo audit failed.');
               return;
             }
-            renderReport(resultBox, res.data.report, 'Live API Demo Audit Receipt');
+            renderReport(resultBox, res.data.report, 'Demo Audit', '4 vulnerable files');
           })
           .catch(function () {
             showError(resultBox, 'Demo audit failed.');
@@ -282,7 +301,6 @@
       });
     }
 
-    // Mode tabs (Live URL vs Paste Code) on home page
     var modeButtons = document.querySelectorAll('.mode-btn[data-home-mode]');
     var urlPane = document.getElementById('home-mode-url');
     var codePane = document.getElementById('home-mode-code');
@@ -299,7 +317,6 @@
       });
     });
 
-    // Home inline paste-code auditor
     var homeCodeForm = document.getElementById('home-code-form');
     var homeCodePath = document.getElementById('home-code-path');
     var homeCodeInput = document.getElementById('home-code-input');
@@ -331,11 +348,11 @@
         ev.preventDefault();
         var code = homeCodeInput.value;
         if (!code.trim()) {
-          showError(resultBox, 'Paste source code or click Load Vulnerable Sample first.');
+          showError(resultBox, 'Paste source code or click Load Sample first.');
           return;
         }
         pingTelemetry('file_drop');
-        showError(resultBox, 'Auditing pasted code in memory (zero retention)...');
+        showError(resultBox, 'Auditing code in memory...');
         postJson('/api/v1/scan-files', {
           files: [{ path: homeCodePath.value, content: code }]
         })
@@ -344,7 +361,7 @@
               showError(resultBox, res.data.error || 'Code audit failed.');
               return;
             }
-            renderReport(resultBox, res.data.report, 'Inline Audit · ' + homeCodePath.value);
+            renderReport(resultBox, res.data.report, 'Inline Audit', homeCodePath.value);
           })
           .catch(function () {
             showError(resultBox, 'Network error during code audit.');
@@ -352,7 +369,7 @@
       });
     }
 
-    // Pre-loaded static visual Blast-Radius Receipt (0 network calls -> does NOT inflate toolRuns telemetry)
+    // Static client-only preview receipt (0 network calls -> does NOT inflate toolRuns telemetry)
     var STATIC_SAMPLE_REPORT = {
       score: 12,
       verdict: 'NO_GO',
@@ -377,7 +394,7 @@
             'Public POST route invokes OpenAI gpt-4o without rate limiting, auth verification, or max_tokens cap (~$142.50/hr at 100 req/min).',
           snippet: "openai.chat.completions.create({ model: 'gpt-4o', messages: [{ role: 'user', content: prompt }] })",
           fixPrompt:
-            'Add per-IP/user sliding-window rate limiting (e.g. Upstash Ratelimit), verify session with getUser(), and enforce max_tokens <= 1024 on app/api/chat/route.ts:5.',
+            'Add sliding-window rate limiting, verify user session with getUser(), and cap max_tokens <= 1024 in app/api/chat/route.ts:5.',
           gated: false
         },
         {
@@ -390,7 +407,7 @@
             'Table public.invoices allows any anonymous or cross-tenant caller to read every customer row via USING (true).',
           snippet: 'CREATE POLICY "open_read" ON public.invoices FOR SELECT USING (true);',
           fixPrompt:
-            '[ShipFuse Free Tier — 1st Fix Prompt unlocked above; SUPA-002 fix locked]\nUnlock unlimited AI Fix Prompts, SQL/Stripe patches & signed Audit Dossiers:\n- Indie Launch Pass ($12 one-time): https://buy.polar.sh/polar_cl_fRTeD96g2WYTeynvt15JqbkTl2DHtQFISdAOb3yd4UV\n- Pro / Agency ($9/mo): https://buy.polar.sh/polar_cl_vvi5AfK8kAZorT4Uno9VmlKtkwOhOZeIF2F0y1bWx7D',
+            '- Indie Launch Pass ($12 one-time): https://buy.polar.sh/polar_cl_fRTeD96g2WYTeynvt15JqbkTl2DHtQFISdAOb3yd4UV\n- Pro / Agency ($9/mo): https://buy.polar.sh/polar_cl_vvi5AfK8kAZorT4Uno9VmlKtkwOhOZeIF2F0y1bWx7D',
           gated: true
         },
         {
@@ -400,19 +417,15 @@
           filePath: 'app/api/webhooks/stripe/route.ts',
           line: 2,
           message:
-            'Webhook parses req.json() without verifying stripe-signature via stripe.webhooks.constructEvent(await req.text(), sig, secret). Anyone can forge checkout.session.completed.',
+            'Webhook parses req.json() without verifying stripe-signature via stripe.webhooks.constructEvent(await req.text(), sig, secret).',
           snippet: 'const event = await req.json();',
           fixPrompt:
-            '[ShipFuse Free Tier — 1st Fix Prompt unlocked above; PAY-002 fix locked]\nUnlock unlimited AI Fix Prompts, SQL/Stripe patches & signed Audit Dossiers:\n- Indie Launch Pass ($12 one-time): https://buy.polar.sh/polar_cl_fRTeD96g2WYTeynvt15JqbkTl2DHtQFISdAOb3yd4UV\n- Pro / Agency ($9/mo): https://buy.polar.sh/polar_cl_vvi5AfK8kAZorT4Uno9VmlKtkwOhOZeIF2F0y1bWx7D',
+            '- Indie Launch Pass ($12 one-time): https://buy.polar.sh/polar_cl_fRTeD96g2WYTeynvt15JqbkTl2DHtQFISdAOb3yd4UV\n- Pro / Agency ($9/mo): https://buy.polar.sh/polar_cl_vvi5AfK8kAZorT4Uno9VmlKtkwOhOZeIF2F0y1bWx7D',
           gated: true
         }
       ]
     };
-    renderReport(
-      resultBox,
-      STATIC_SAMPLE_REPORT,
-      'Sample Vulnerable SaaS Receipt — Enter your URL or paste code above to scan your own app'
-    );
+    renderReport(resultBox, STATIC_SAMPLE_REPORT, 'Sample Receipt', 'Click any row to inspect');
   }
 
   function initCodeAuditorTool(cfg) {
@@ -432,7 +445,7 @@
       ev.preventDefault();
       var code = input.value;
       if (!code.trim()) {
-        showError(resultBox, 'Paste source code or click Load Vulnerable Sample first.');
+        showError(resultBox, 'Paste source code or click Load Sample first.');
         return;
       }
       pingTelemetry('file_drop');
@@ -444,7 +457,7 @@
             showError(resultBox, res.data.error || 'Audit failed.');
             return;
           }
-          renderReport(resultBox, res.data.report, cfg.title + ' · ' + cfg.virtualPath);
+          renderReport(resultBox, res.data.report, cfg.title, cfg.virtualPath);
         })
         .catch(function () {
           showError(resultBox, 'Network error during audit.');
@@ -478,9 +491,9 @@
         .then(function (res) {
           if (!res.ok || !res.data.ok) return;
           var est = res.data.estimate;
-          outHour.textContent = '$' + Number(est.hourlyUsd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          outDay.textContent = '$' + Number(est.dailyUsd).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-          outMonth.textContent = '$' + Number(est.dailyUsd * 30).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          outHour.textContent = formatUsd(est.hourlyUsd);
+          outDay.textContent = formatUsd(est.dailyUsd);
+          outMonth.textContent = formatUsd(est.dailyUsd * 30);
           if (outMeta) {
             outMeta.textContent =
               est.model.displayName +
@@ -520,10 +533,9 @@
     var claudeOut = document.getElementById('claude-md-out');
     var copyMdc = document.getElementById('copy-mdc-btn');
     var copyClaude = document.getElementById('copy-claude-btn');
-    if (!form || !mdcOut || !claudeOut) return;
-
     var upgradeBanner = document.getElementById('cursor-upgrade-banner');
     var upgradeText = document.getElementById('cursor-upgrade-text');
+    if (!form || !mdcOut || !claudeOut) return;
 
     function generate() {
       var boxes = form.querySelectorAll('input[name="stack"]:checked');
@@ -544,7 +556,7 @@
             upgradeText.textContent =
               'Free preview shows 3 guardrails (' +
               String(res.data.lockedRulesCount || 0) +
-              ' stack-specific rules locked). Activate a license key or unlock the full pack:';
+              ' stack rules locked). Unlock full pack:';
           }
           if (copyMdc) copyMdc.textContent = isGated ? 'Copy Preview .mdc' : 'Copy Full .mdc';
           if (copyClaude) copyClaude.textContent = isGated ? 'Copy Preview CLAUDE.md' : 'Copy Full CLAUDE.md';
@@ -600,7 +612,7 @@
         status.classList.remove('hidden');
         return;
       }
-      status.textContent = 'Verifying license key with Polar.sh...';
+      status.textContent = 'Verifying license key...';
       status.classList.remove('hidden');
       postJson('/api/v1/license/verify', { key: key })
         .then(function (res) {
@@ -670,7 +682,9 @@
       virtualPath: 'src/lib/env.ts',
       title: 'Secret Leak Redactor',
       sampleCode:
-        'export const NEXT_PUBLIC_STRIPE_KEY = "' + 'sk_' + 'live_demo9999888877776666";\nexport const DATABASE_URL = "postgres://admin:SuperSecretPass123@db.example.com:5432/app";'
+        'export const NEXT_PUBLIC_STRIPE_KEY = "' +
+        'sk_' +
+        'live_demo9999888877776666";\nexport const DATABASE_URL = "postgres://admin:SuperSecretPass123@db.example.com:5432/app";'
     });
 
     initCodeAuditorTool({
