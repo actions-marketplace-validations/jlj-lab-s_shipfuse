@@ -280,6 +280,27 @@ describe('vscode-ext pure logic & packaging QA', () => {
     }
   });
 
+  it('10b. BUG-07: collectWorkspaceFiles respects .gitignore custom paths while still preserving .env* and .mcp.json', () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'shipfuse-gi-'));
+    try {
+      fs.mkdirSync(path.join(tmpDir, 'generated'), { recursive: true });
+      fs.mkdirSync(path.join(tmpDir, 'src'), { recursive: true });
+      fs.writeFileSync(path.join(tmpDir, '.gitignore'), 'generated/\n*.tmp.ts\n.env.local\n', 'utf8');
+      fs.writeFileSync(path.join(tmpDir, 'generated', 'auto.ts'), 'export const x = 1;', 'utf8');
+      fs.writeFileSync(path.join(tmpDir, 'src', 'scratch.tmp.ts'), 'export const y = 2;', 'utf8');
+      fs.writeFileSync(path.join(tmpDir, 'src', 'real.ts'), 'export const z = 3;', 'utf8');
+      fs.writeFileSync(path.join(tmpDir, '.env.local'), 'SECRET=1\n', 'utf8');
+
+      const paths = collectWorkspaceFiles(tmpDir).map((f) => f.path);
+      expect(paths).toContain('src/real.ts');
+      expect(paths).toContain('.env.local');
+      expect(paths).not.toContain('generated/auto.ts');
+      expect(paths).not.toContain('src/scratch.tmp.ts');
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('11. media/icon.png has valid PNG magic header and 128x128 RGBA IHDR dimensions', () => {
     const iconPath = path.join(extRoot, 'media', 'icon.png');
     if (!fs.existsSync(iconPath)) {

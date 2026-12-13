@@ -43,7 +43,15 @@ import { scanWorkspaceDir } from './workspaceScanner.js';
 let saveDebounceTimer: ReturnType<typeof setTimeout> | undefined;
 
 function getPrimaryWorkspaceFolder(): vscode.WorkspaceFolder | undefined {
-  return vscode.workspace.workspaceFolders?.[0];
+  const folders = vscode.workspace.workspaceFolders;
+  if (!folders || folders.length === 0) return undefined;
+  if (folders.length === 1) return folders[0];
+  const activeUri = vscode.window.activeTextEditor?.document.uri;
+  if (activeUri) {
+    const match = vscode.workspace.getWorkspaceFolder(activeUri);
+    if (match) return match;
+  }
+  return folders[0];
 }
 
 function getScanConfig(): { scanOnSave: boolean; maxFiles: number } {

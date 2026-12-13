@@ -302,6 +302,15 @@ function findCodeLinesWithoutComments(content: string): Array<{ line: number; te
   return result;
 }
 
+function getMigrationScope(filePath: string): string {
+  const norm = filePath.replace(/\\/g, '/').toLowerCase();
+  const supaIdx = norm.indexOf('/supabase/');
+  if (supaIdx >= 0) return norm.slice(0, supaIdx);
+  if (norm.startsWith('supabase/')) return '';
+  const lastSlash = norm.lastIndexOf('/');
+  return lastSlash >= 0 ? norm.slice(0, lastSlash) : '';
+}
+
 const SUPA_001: RuleDefinition = {
   id: 'SUPA-001',
   category: 'SUPA',
@@ -311,25 +320,26 @@ const SUPA_001: RuleDefinition = {
   evaluate(ctx: RuleContext): Finding[] {
     const sqlFiles = ctx.files.filter(isSqlFile);
     const rlsEnabled = new Set<string>();
-    const parsedFiles: Array<{ file: ScanFileInput; statements: SqlStatement[] }> = [];
+    const parsedFiles: Array<{ file: ScanFileInput; scope: string; statements: SqlStatement[] }> = [];
 
     for (const file of sqlFiles) {
+      const scope = getMigrationScope(file.path);
       const stripped = stripSqlCommentsPreservingOffsets(file.content);
       const statements = splitSqlStatements(stripped);
-      parsedFiles.push({ file, statements });
+      parsedFiles.push({ file, scope, statements });
 
       for (const stmt of statements) {
         const alterRegex =
           /\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:("[^"]+"|[a-zA-Z_][\w$]*)\.)?("[^"]+"|[a-zA-Z_][\w$]*)\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY\b/gi;
         let m: RegExpExecArray | null;
         while ((m = alterRegex.exec(stmt.text)) !== null) {
-          rlsEnabled.add(normalizeTableKey(m[1], m[2]));
+          rlsEnabled.add(`${scope}::${normalizeTableKey(m[1], m[2])}`);
         }
       }
     }
 
     const findings: Finding[] = [];
-    for (const { file, statements } of parsedFiles) {
+    for (const { file, scope, statements } of parsedFiles) {
       for (const stmt of statements) {
         const createMatch =
           /^CREATE\s+(?:(TEMP|TEMPORARY)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:("[^"]+"|[a-zA-Z_][\w$]*)\.)?("[^"]+"|[a-zA-Z_][\w$]*)/i.exec(
@@ -342,7 +352,7 @@ const SUPA_001: RuleDefinition = {
         if (schema === 'pg_catalog' || schema === 'pg_temp' || schema === 'information_schema') {
           continue;
         }
-        const tableKey = normalizeTableKey(createMatch[2], createMatch[3]);
+        const tableKey = `${scope}::${normalizeTableKey(createMatch[2], createMatch[3])}`;
         if (rlsEnabled.has(tableKey)) continue;
 
         const tableRef = createMatch[2] ? `${createMatch[2]}.${createMatch[3]}` : createMatch[3];
@@ -525,6 +535,7 @@ const SUPA_005: RuleDefinition = {
   evaluate(ctx: RuleContext): Finding[] {
     const findings: Finding[] = [];
     for (const file of ctx.files) {
+      if (isTestFile(file.path)) continue;
       const publicEnvRegex = /\b(?:NEXT_PUBLIC|VITE|PUBLIC)_[A-Z0-9_]*SERVICE_ROLE_KEY\b/g;
       const clientSide = isClientFile(file);
       const lines = file.content.split(/\r?\n/);

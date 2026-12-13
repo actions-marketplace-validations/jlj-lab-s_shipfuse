@@ -44,7 +44,7 @@ Give your AI coding agent a deterministic pre-launch gate before every deploy (`
   "mcpServers": {
     "shipfuse": {
       "command": "npx",
-      "args": ["-y", "shipfuse@0.2.0", "mcp"]
+      "args": ["-y", "shipfuse@0.2.1", "mcp"]
     }
   }
 }

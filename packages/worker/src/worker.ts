@@ -20,6 +20,7 @@ import { buildLlmsTxt, buildOpenApiSpec } from './openapi.js';
 import { verifyPolarLicense } from './polar.js';
 import {
   getPublicPulse,
+  isLikelyBotUserAgent,
   isLikelyHumanRequest,
   mapClientEventToMetric,
   recordMetric,
@@ -62,6 +63,52 @@ const dailyLiveUrlBuckets = new Map<string, number>();
 
 export function clearRateLimitBuckets(): void {
   dailyLiveUrlBuckets.clear();
+}
+
+async function consumeDailyLiveUrlQuota(
+  request: Request,
+  env: Env,
+  tier: LicenseTier
+): Promise<{ allowed: boolean; limit: number; remaining: number | null; unlimited: boolean }> {
+  const dailyLimit: number = PRODUCT_CONFIG.pricing.free.dailyLiveUrlChecks;
+  if (tier === 'pro_agency') {
+    return { allowed: true, limit: dailyLimit, remaining: null, unlimited: true };
+  }
+
+  const today = todayUtcIso();
+  const ipHash = await hashIpForDay(extractClientIp(request), today);
+  const bucketKey = `rl:live:${today}:${ipHash}`;
+
+  if (env.TELEMETRY_KV) {
+    try {
+      const raw = await env.TELEMETRY_KV.get(bucketKey);
+      const used = raw ? Number.parseInt(raw, 10) || 0 : 0;
+      if (used >= dailyLimit) {
+        return { allowed: false, limit: dailyLimit, remaining: 0, unlimited: false };
+      }
+      await env.TELEMETRY_KV.put(bucketKey, String(used + 1), { expirationTtl: 90_000 });
+      return {
+        allowed: true,
+        limit: dailyLimit,
+        remaining: Math.max(0, dailyLimit - (used + 1)),
+        unlimited: false
+      };
+    } catch {
+      // Fall back cleanly to isolate memory bucket on KV hiccup
+    }
+  }
+
+  const used = dailyLiveUrlBuckets.get(bucketKey) ?? 0;
+  if (used >= dailyLimit) {
+    return { allowed: false, limit: dailyLimit, remaining: 0, unlimited: false };
+  }
+  dailyLiveUrlBuckets.set(bucketKey, used + 1);
+  return {
+    allowed: true,
+    limit: dailyLimit,
+    remaining: Math.max(0, dailyLimit - (used + 1)),
+    unlimited: false
+  };
 }
 
 function track(ctx: ExecutionContextLike | undefined, p: Promise<unknown>): void {
@@ -241,7 +288,11 @@ export async function handleRequest(
         400
       );
     }
-    const mcpResult = await handleRemoteMcpRpc(body, { tier: auth.tier, fetchImpl });
+    const mcpResult = await handleRemoteMcpRpc(body, {
+      tier: auth.tier,
+      fetchImpl,
+      consumeLiveUrlQuota: () => consumeDailyLiveUrlQuota(request, env, auth.tier)
+    });
     if (body.method === 'tools/call') {
       track(ctx, recordMetric(env.TELEMETRY_KV, PRODUCT_CONFIG.product.slug, 'mcpCalls'));
     }
@@ -260,28 +311,17 @@ export async function handleRequest(
       return jsonResponse({ ok: false, error: 'Missing required string field: url' }, 400);
     }
 
-    const unlimited = auth.tier === 'pro_agency';
-    const dailyLimit: number = PRODUCT_CONFIG.pricing.free.dailyLiveUrlChecks;
-    let remaining: number | null = unlimited ? null : dailyLimit;
-
-    if (!unlimited) {
-      const today = todayUtcIso();
-      const ipHash = await hashIpForDay(extractClientIp(request), today);
-      const bucketKey = `${today}:${ipHash}`;
-      const used = dailyLiveUrlBuckets.get(bucketKey) ?? 0;
-      if (used >= dailyLimit) {
-        return jsonResponse(
-          {
-            ok: false,
-            error: `Free daily live URL check quota (${dailyLimit}/day) reached. Upgrade to ${PRODUCT_CONFIG.pricing.proAgency.name} (${PRODUCT_CONFIG.pricing.proAgency.billingLabel}) for unlimited live checks.`,
-            checkoutUrl: PRODUCT_CONFIG.pricing.proAgency.checkoutUrl,
-            quota: { limit: dailyLimit, remaining: 0, unlimited: false }
-          },
-          429
-        );
-      }
-      dailyLiveUrlBuckets.set(bucketKey, used + 1);
-      remaining = Math.max(0, dailyLimit - (used + 1));
+    const quota = await consumeDailyLiveUrlQuota(request, env, auth.tier);
+    if (!quota.allowed) {
+      return jsonResponse(
+        {
+          ok: false,
+          error: `Free daily live URL check quota (${quota.limit}/day) reached. Upgrade to ${PRODUCT_CONFIG.pricing.proAgency.name} (${PRODUCT_CONFIG.pricing.proAgency.billingLabel}) for unlimited live checks.`,
+          checkoutUrl: PRODUCT_CONFIG.pricing.proAgency.checkoutUrl,
+          quota: { limit: quota.limit, remaining: 0, unlimited: false }
+        },
+        429
+      );
     }
 
     const scanResult = await scanLiveUrl(body.url, {
@@ -300,9 +340,9 @@ export async function handleRequest(
       scannedOrigin: scanResult.scannedOrigin,
       report: scanResult.report,
       quota: {
-        limit: unlimited ? null : dailyLimit,
-        remaining,
-        unlimited
+        limit: quota.unlimited ? null : quota.limit,
+        remaining: quota.remaining,
+        unlimited: quota.unlimited
       }
     });
   }
@@ -447,6 +487,9 @@ export async function handleRequest(
 
   // POST /api/v1/telemetry/event
   if (method === 'POST' && path === '/api/v1/telemetry/event') {
+    if (isLikelyBotUserAgent(request)) {
+      return jsonResponse({ ok: true, recorded: false });
+    }
     const body = await parseJsonBody<{ event?: unknown }>(request, 4_096);
     const metric = typeof body?.event === 'string' ? mapClientEventToMetric(body.event) : null;
     if (metric) {

@@ -17,7 +17,7 @@ var PRODUCT_CONFIG = {
     shortName: "ShipFuse",
     slug: "shipfuse",
     tagline: "Pre-Launch Circuit Breaker for AI-Built Apps \u2014 Catch Supabase RLS, Stripe Webhook, Secret & AI Bill-Shock Bugs Before You Ship.",
-    version: "0.2.0",
+    version: "0.2.1",
     schemaVersion: "1.0.0",
     extensionId: "jlj-lab.shipfuse",
     npmPackage: "shipfuse",
@@ -603,7 +603,7 @@ var DOC_OR_SQL_EXT_RE = /\.(?:md|mdx|txt|sql)$/i;
 var RATE_LIMIT_GUARD_RE = /\b(?:ratelimit|Ratelimit|rateLimiter|checkRateLimit|rateLimit|throttle|upstash|slidingWindow|fixedWindow|tokenBucket)\b|\.limit\s*\(|status\s*[:=]\s*429\b|,\s*429\s*\)/;
 var AUTH_GUARD_RE = /\b(?:getUser|requireUser|currentUser|getAuth|auth\s*\(|getServerSession|getSession|verifyJwt|verifyToken|jwtVerify|requireAuth|authenticate|withAuth|validateSession)\b|headers(?:\.get)?\s*\(\s*['"`](?:authorization|x-api-key|x-auth-token)['"`]\s*\)|\bAuthorization\b|\bx-api-key\b|status\s*[:=]\s*401\b|,\s*401\s*\)/i;
 var LLM_CALL_RE = /\b(?:chat\.completions\.create|completions\.create|responses\.create|messages\.create|generateText|streamText|generateObject|streamObject|generateContent|generateContentStream)\s*\(|fetch\s*\(\s*['"`][^'"`]*?(?:api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com)/;
-var MEDIA_CALL_RE = /\b(?:replicate\.run|replicate\.predictions\.create|fal\.subscribe|fal\.run|images\.generate|images\.edit|textToSpeech|generateAudio|video\.generate)\s*\(|\belevenlabs\b|\bsora\b/i;
+var MEDIA_CALL_RE = /\b(?:replicate\.run|replicate\.predictions\.create|fal\.subscribe|fal\.run|images\.generate|images\.edit|textToSpeech|generateAudio|video\.generate)\s*\(|api\.elevenlabs\.io|\belevenlabs\.(?:generate|textToSpeech|stream)\s*\(|\bnew\s+ElevenLabsClient\b|\bsora-(?:\d|turbo)\b/i;
 var MAX_TOKENS_CAP_RE = /\b(?:max_tokens|maxOutputTokens|maxCompletionTokens|maxTokens|max_output_tokens)\b/;
 var QUOTA_CREDIT_GUARD_RE = /\b(?:credit|credits|quota|balance|allowance|usage|decrementCredits|consumeCredit|checkQuota|checkUserQuota|remainingCredits|hasCredits)\b/i;
 var STREAMING_AI_RE = /\b(?:streamText|streamObject|generateContentStream|StreamingTextResponse|toDataStreamResponse|toTextStreamResponse)\b|\bstream\s*:\s*true\b/;
@@ -612,14 +612,19 @@ var STREAM_TIMEOUT_GUARD_RE = /\b(?:maxDuration|AbortSignal\.timeout|AbortContro
 var FLAGSHIP_MODEL_RE = /['"`](gpt-4o(?!-mini)(?:-[a-z0-9._-]+)?|gpt-4\.1(?!-mini)|gpt-4-turbo|o1(?:-(?:preview|pro))?|o3(?!-mini)|claude-(?:3-)?opus(?:-[a-z0-9._-]+)?)['"`]/i;
 var PROXY_HOST_RE = /https?:\/\/(?:api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com)/i;
 var PROXY_ALLOWLIST_OR_QUOTA_RE = /\b(?:ALLOWED_MODELS|allowedModels|allowlist|whitelist|ratelimit|Ratelimit|rateLimiter|checkRateLimit|quota|credits|z\.enum)\b|\.limit\s*\(/i;
+function isTestFile(path3) {
+  return /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.[a-z]+$/i.test(path3);
+}
 function isCodeFile(path3) {
   if (DOC_OR_SQL_EXT_RE.test(path3))
+    return false;
+  if (isTestFile(path3))
     return false;
   return JS_TS_EXT_RE.test(path3);
 }
 function stripCommentsPreservingLines(code) {
   const withoutBlock = code.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
-  return withoutBlock.replace(/(^|[\s;{}(),])\/\/[^\n]*/g, (_m, lead) => lead);
+  return withoutBlock.replace(/(^|[\s;{}(),])(\/\/[^\n]*)/g, (_m, lead, comment) => lead + " ".repeat(comment.length));
 }
 function getLineNumber(content, index) {
   if (index <= 0)
@@ -641,7 +646,7 @@ function isApiRouteFile(path3, stripped) {
   if (/(?:^|\/)app\/api\/.*\/route\.[tj]sx?$/.test(p) || /(?:^|\/)pages\/api\/.*\.[tj]sx?$/.test(p) || /(?:^|\/)(?:api|routes|handlers|endpoints)\/.*\.[tj]sx?$/.test(p)) {
     return true;
   }
-  if (/\b(?:app|router)\.(?:post|put|patch|get|all)\s*\(/.test(stripped) || /\bexport\s+(?:async\s+)?function\s+(?:POST|PUT|PATCH|GET|onRequest)\s*\(/.test(stripped) || /\bexport\s+default\s*\{[\s\S]*?\bfetch\s*\(/.test(stripped)) {
+  if (/^\s*(?:app|router)\.(?:post|put|patch|get|all)\s*\(/m.test(stripped) || /^\s*export\s+(?:async\s+)?function\s+(?:POST|PUT|PATCH|GET|onRequest)\s*\(/m.test(stripped) || /^\s*export\s+default\s*\{[\s\S]*?\bfetch\s*\(/m.test(stripped)) {
     return true;
   }
   return false;
@@ -1377,7 +1382,7 @@ function isSqlFile(file) {
 function isTsJsFile(file) {
   return /\.(ts|tsx|js|jsx|mts|cts|mjs|cjs)$/i.test(file.path);
 }
-function isTestFile(path3) {
+function isTestFile2(path3) {
   return /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.[a-z]+$/i.test(path3);
 }
 function isClientFile(file) {
@@ -1436,6 +1441,16 @@ function findCodeLinesWithoutComments(content) {
   }
   return result;
 }
+function getMigrationScope(filePath) {
+  const norm = filePath.replace(/\\/g, "/").toLowerCase();
+  const supaIdx = norm.indexOf("/supabase/");
+  if (supaIdx >= 0)
+    return norm.slice(0, supaIdx);
+  if (norm.startsWith("supabase/"))
+    return "";
+  const lastSlash = norm.lastIndexOf("/");
+  return lastSlash >= 0 ? norm.slice(0, lastSlash) : "";
+}
 var SUPA_001 = {
   id: "SUPA-001",
   category: "SUPA",
@@ -1447,19 +1462,20 @@ var SUPA_001 = {
     const rlsEnabled = /* @__PURE__ */ new Set();
     const parsedFiles = [];
     for (const file of sqlFiles) {
+      const scope = getMigrationScope(file.path);
       const stripped = stripSqlCommentsPreservingOffsets(file.content);
       const statements = splitSqlStatements(stripped);
-      parsedFiles.push({ file, statements });
+      parsedFiles.push({ file, scope, statements });
       for (const stmt of statements) {
         const alterRegex = /\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:("[^"]+"|[a-zA-Z_][\w$]*)\.)?("[^"]+"|[a-zA-Z_][\w$]*)\s+ENABLE\s+ROW\s+LEVEL\s+SECURITY\b/gi;
         let m;
         while ((m = alterRegex.exec(stmt.text)) !== null) {
-          rlsEnabled.add(normalizeTableKey(m[1], m[2]));
+          rlsEnabled.add(`${scope}::${normalizeTableKey(m[1], m[2])}`);
         }
       }
     }
     const findings = [];
-    for (const { file, statements } of parsedFiles) {
+    for (const { file, scope, statements } of parsedFiles) {
       for (const stmt of statements) {
         const createMatch = /^CREATE\s+(?:(TEMP|TEMPORARY)\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?(?:("[^"]+"|[a-zA-Z_][\w$]*)\.)?("[^"]+"|[a-zA-Z_][\w$]*)/i.exec(stmt.text);
         if (!createMatch)
@@ -1470,7 +1486,7 @@ var SUPA_001 = {
         if (schema === "pg_catalog" || schema === "pg_temp" || schema === "information_schema") {
           continue;
         }
-        const tableKey = normalizeTableKey(createMatch[2], createMatch[3]);
+        const tableKey = `${scope}::${normalizeTableKey(createMatch[2], createMatch[3])}`;
         if (rlsEnabled.has(tableKey))
           continue;
         const tableRef = createMatch[2] ? `${createMatch[2]}.${createMatch[3]}` : createMatch[3];
@@ -1654,6 +1670,8 @@ var SUPA_005 = {
   evaluate(ctx) {
     const findings = [];
     for (const file of ctx.files) {
+      if (isTestFile2(file.path))
+        continue;
       const publicEnvRegex = /\b(?:NEXT_PUBLIC|VITE|PUBLIC)_[A-Z0-9_]*SERVICE_ROLE_KEY\b/g;
       const clientSide = isClientFile(file);
       const lines = file.content.split(/\r?\n/);
@@ -1841,7 +1859,7 @@ var SUPA_009 = {
   evaluate(ctx) {
     const findings = [];
     for (const file of ctx.files) {
-      if (!isTsJsFile(file) || isTestFile(file.path) || isClientFile(file))
+      if (!isTsJsFile(file) || isTestFile2(file.path) || isClientFile(file))
         continue;
       const codeLines = findCodeLinesWithoutComments(file.content);
       for (const { line, text } of codeLines) {
@@ -1940,14 +1958,19 @@ var LIVE_PAY_SECRET_RE = /\b(?:sk_live_|rk_live_|whsec_|polar_oat_)[A-Za-z0-9_-]
 var CUSTOMER_ID_INPUT_RE = /(?:const|let|var)\s*\{[^}]*\b(customerId|customer_id|stripeCustomerId)\b[^}]*\}\s*=\s*(?:await\s+)?(?:req|request|ctx\.req)\s*\.\s*(?:json\s*\(\)|body)|\b(?:req|request)\s*\.\s*(?:body|query)\s*\.\s*(customerId|customer_id|stripeCustomerId)\b|(?:searchParams|params)\s*\.\s*get\s*\(\s*['"`](customerId|customer_id|stripeCustomerId)['"`]\s*\)/;
 var AUTH_GUARD_RE2 = /\b(?:getUser|requireUser|currentUser|getAuth|auth\s*\(|getServerSession|getSession|verifyJwt|verifyToken|jwtVerify|requireAuth|authenticate)\b|status\s*[:=]\s*401\b/i;
 var OWNER_CHECK_RE = /\b(?:user\.id|session\.user\.id|userId)\b[\s\S]{0,200}\b(?:customerId|stripe_customer_id|stripeCustomerId|customer)\b|\b(?:eq\s*\(\s*['"`]user_id['"`]|where\s*:\s*\{[^}]*userId|stripeCustomerId\s*===|===?\s*customerId)\b/;
+function isTestFile3(path3) {
+  return /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.[a-z]+$/i.test(path3);
+}
 function isCodeFile2(path3) {
   if (DOC_OR_SQL_EXT_RE2.test(path3))
+    return false;
+  if (isTestFile3(path3))
     return false;
   return JS_TS_EXT_RE2.test(path3);
 }
 function stripCommentsPreservingLines2(code) {
   const withoutBlock = code.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
-  return withoutBlock.replace(/(^|[\s;{}(),])\/\/[^\n]*/g, (_m, lead) => lead);
+  return withoutBlock.replace(/(^|[\s;{}(),])(\/\/[^\n]*)/g, (_m, lead, comment) => lead + " ".repeat(comment.length));
 }
 function getLineNumber3(content, index) {
   if (index <= 0)
@@ -2319,7 +2342,7 @@ function getSnippetAtLine2(content, line, spanLines = 1) {
 function isTsJsFile2(file) {
   return /\.(ts|tsx|js|jsx|mts|cts|mjs|cjs)$/i.test(file.path);
 }
-function isTestFile2(path3) {
+function isTestFile4(path3) {
   return /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.[a-z]+$/i.test(path3);
 }
 function isAgentConfigFile(path3) {
@@ -2402,7 +2425,7 @@ var APP_001 = {
     const mutationRegex = /(\.(?:insert|update|delete|upsert)\s*\(|\bprisma\.[A-Za-z0-9_]+\.(?:create|createMany|update|updateMany|delete|deleteMany|upsert|\$executeRaw)|\bstripe\.[A-Za-z0-9_.]+\.(?:create|update|del|cancel)\s*\()/;
     const authCheckRegex = /\b(getUser|auth\s*\(|getServerSession|currentUser|requireUser|verifyJwt|requireAuth|getSessionUser)\b/;
     for (const file of ctx.files) {
-      if (!isTsJsFile2(file) || isTestFile2(file.path))
+      if (!isTsJsFile2(file) || isTestFile4(file.path))
         continue;
       if (!/['"]use server['"]/.test(file.content))
         continue;
@@ -2450,10 +2473,10 @@ var APP_002 = {
       /\bghp_[A-Za-z0-9_]{16,}\b/,
       /\bre_(?=[A-Za-z0-9_]*[A-Z0-9])[A-Za-z0-9_-]{16,}\b/
     ];
-    const dbUriRegex = /\b(?:postgres(?:ql)?|mongodb\+srv):\/\/([^:\s'"`/@]+):([^@\s'"`/]+)@/i;
+    const dbUriRegex = /\b(?:postgres(?:ql)?|mongodb\+srv):\/\/([^:\s'"`/@]+):([^@\s'"`/]+)@([^:/\s'"`]+)/i;
     const jwtRegex = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
     for (const file of ctx.files) {
-      if (isAgentConfigFile(file.path) || isTestFile2(file.path))
+      if (isAgentConfigFile(file.path) || isTestFile4(file.path))
         continue;
       const lines = file.content.split(/\r?\n/);
       for (let i = 0; i < lines.length; i++) {
@@ -2466,7 +2489,11 @@ var APP_002 = {
           const dbMatch = dbUriRegex.exec(lineText);
           if (dbMatch) {
             const pass = dbMatch[2];
-            if (!/^(?:\$\{|<|YOUR_|REPLACE_|changeme|example)/i.test(pass)) {
+            const host = (dbMatch[3] || "").toLowerCase();
+            const isEnvFile = /(?:^|\/)\.env(?:\.[^/]+)?$/i.test(file.path);
+            const isLocalHost = host === "localhost" || host === "127.0.0.1";
+            const isDocHost = !isEnvFile && (host === "example.com" || host.endsWith(".example.com") || host === "example.org" || host.endsWith(".example.org"));
+            if (!isLocalHost && !isDocHost && !/^(?:\$\{|<|YOUR_|REPLACE_|changeme|example)/i.test(pass)) {
               matched = true;
             }
           }
@@ -2709,7 +2736,7 @@ var APP_006 = {
     const keyValueOriginRegex = /key\s*:\s*['"`]Access-Control-Allow-Origin['"`]\s*,\s*value\s*:\s*['"`]\*['"`]/i;
     const keyValueCredsRegex = /key\s*:\s*['"`]Access-Control-Allow-Credentials['"`]\s*,\s*value\s*:\s*['"`]?true['"`]?/i;
     for (const file of ctx.files) {
-      if (isTestFile2(file.path))
+      if (isTestFile4(file.path))
         continue;
       const originMatch = originWildcardRegex.exec(file.content) ?? keyValueOriginRegex.exec(file.content);
       const credsMatch = credsTrueRegex.exec(file.content) ?? keyValueCredsRegex.exec(file.content);
@@ -2748,7 +2775,7 @@ var APP_007 = {
     const sqlTplRegex = /`(\s*(?:SELECT|DELETE|UPDATE|INSERT)\b[^`]*\$\{[^`]+)`/gi;
     const dangerousHtmlRegex = /dangerouslySetInnerHTML\s*=\s*\{\s*\{\s*__html\s*:\s*([\s\S]*?)\}\s*\}/g;
     for (const file of ctx.files) {
-      if (!isTsJsFile2(file) || isTestFile2(file.path))
+      if (!isTsJsFile2(file) || isTestFile4(file.path))
         continue;
       sqlTplRegex.lastIndex = 0;
       let sm;
@@ -2848,7 +2875,7 @@ var APP_009 = {
     const isRouteFile = (p) => /(?:\/api\/|^api\/|\/route\.[jt]sx?$|supabase\/functions\/)/i.test(p);
     const rateLimitRegex = /\b(ratelimit|rate_limit|throttle|429)\b/i;
     for (const file of ctx.files) {
-      if (!isTsJsFile2(file) || isTestFile2(file.path))
+      if (!isTsJsFile2(file) || isTestFile4(file.path))
         continue;
       if (!isRouteFile(file.path))
         continue;
@@ -2886,7 +2913,7 @@ var APP_010 = {
     const findings = [];
     const sensitiveIdentRegex = /\b(process\.env|headers\.authorization|authorization|token|secret|apiKey|api_key)\b/i;
     for (const file of ctx.files) {
-      if (!isTsJsFile2(file) || isTestFile2(file.path))
+      if (!isTsJsFile2(file) || isTestFile4(file.path))
         continue;
       const codeLines = findCodeLinesWithoutComments2(file.content);
       for (const { line, text } of codeLines) {
@@ -3019,6 +3046,41 @@ function buildReportFromFindings(params) {
     tierApplied: tier
   };
 }
+var IGNORE_FILE_RE = /(?:\/\/|--|#|\/\*)\s*shipfuse-ignore-file\b/i;
+var IGNORE_NEXT_RE = /(?:\/\/|--|#|\/\*)\s*shipfuse-ignore-next-line\b([^\r\n*]*)/i;
+var IGNORE_INLINE_RE = /(?:\/\/|--|#|\/\*)\s*shipfuse-ignore\b(?![-\w])([^\r\n*]*)/i;
+var RULE_ID_TOKEN_RE = /\b(?:COST|SUPA|PAY|APP|LIVE)-\d{3}\b/gi;
+function directiveMatchesRule(rest, ruleId) {
+  const tokens = rest.match(RULE_ID_TOKEN_RE);
+  if (!tokens || tokens.length === 0)
+    return true;
+  const upperRule = ruleId.toUpperCase();
+  return tokens.some((t) => t.toUpperCase() === upperRule);
+}
+function isSuppressedFinding(file, finding) {
+  if (!file)
+    return false;
+  const lines = file.content.split(/\r?\n/);
+  const headLimit = Math.min(5, lines.length);
+  for (let i = 0; i < headLimit; i += 1) {
+    if (IGNORE_FILE_RE.test(lines[i]))
+      return true;
+  }
+  const lineIdx = Math.max(0, Math.floor(finding.line || 1) - 1);
+  const currentLine = lines[lineIdx] ?? "";
+  const inlineMatch = IGNORE_INLINE_RE.exec(currentLine);
+  if (inlineMatch && directiveMatchesRule(inlineMatch[1] ?? "", finding.ruleId)) {
+    return true;
+  }
+  if (lineIdx > 0) {
+    const prevLine = lines[lineIdx - 1] ?? "";
+    const nextMatch = IGNORE_NEXT_RE.exec(prevLine);
+    if (nextMatch && directiveMatchesRule(nextMatch[1] ?? "", finding.ruleId)) {
+      return true;
+    }
+  }
+  return false;
+}
 function scanFiles(rawFiles, options = {}) {
   const maxBytes = PRODUCT_CONFIG.quotas.maxFileSizeBytes;
   const normalizedFiles = [];
@@ -3043,6 +3105,9 @@ function scanFiles(rawFiles, options = {}) {
   for (const rule of rules) {
     const hits = rule.evaluate(ctx);
     for (const hit of hits) {
+      const targetFile = fileMap.get(normalizePosixPath(hit.filePath));
+      if (isSuppressedFinding(targetFile, hit))
+        continue;
       collected.push(hit);
     }
   }

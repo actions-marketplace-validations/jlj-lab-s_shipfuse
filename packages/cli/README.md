@@ -36,7 +36,7 @@ npx shipfuse report . --out=shipfuse-dossier.html
   "mcpServers": {
     "shipfuse": {
       "command": "npx",
-      "args": ["-y", "shipfuse@0.2.0", "mcp"]
+      "args": ["-y", "shipfuse@0.2.1", "mcp"]
     }
   }
 }

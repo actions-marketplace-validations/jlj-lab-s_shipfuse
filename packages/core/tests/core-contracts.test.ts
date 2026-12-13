@@ -208,4 +208,52 @@ describe('Core Frozen SSoT Contracts & Audit Gate 1 E2E', () => {
     expect(report.verdict).toBe('SHIP_READY');
     expect(report.score).toBeGreaterThanOrEqual(85);
   });
+
+  it('v0.2.1 E2E fixes: skips test files in COST/PAY/SUPA-005, scopes SUPA-001 per monorepo app, ignores doc hosts & supports shipfuse-ignore directives', () => {
+    const report = scanFiles([
+      {
+        path: 'src/__tests__/billing.test.ts',
+        content: [
+          "import OpenAI from 'openai';",
+          "export async function POST(req: Request) { const e = await req.json(); if (e.type === 'checkout.session.completed') return Response.json({}); return openai.chat.completions.create({ model: 'gpt-4o', messages: [] }); }",
+          "const k = process.env.NEXT_PUBLIC_SUPABASE_SERVICE_ROLE_KEY;"
+        ].join('\n')
+      },
+      {
+        path: 'scripts/docs.mjs',
+        content: 'const desc = "Supports OpenAI, Anthropic, and ElevenLabs. Example: export async function POST(req) {}";'
+      },
+      {
+        path: 'src/docs-example.ts',
+        content: 'export const SAMPLE_DB = "postgres://admin:DemoPass123@db.example.com:5432/app";'
+      },
+      {
+        path: 'apps/clean/supabase/migrations/001.sql',
+        content: 'CREATE TABLE public.orders (id uuid primary key);\nALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;'
+      },
+      {
+        path: 'apps/vuln/supabase/migrations/001.sql',
+        content: 'CREATE TABLE public.orders (id uuid primary key);'
+      },
+      {
+        path: 'app/api/suppressed/route.ts',
+        content: [
+          "import OpenAI from 'openai';",
+          'export async function POST(req: Request) {',
+          '  // shipfuse-ignore-next-line COST-001 COST-002 COST-003 COST-008',
+          "  return openai.chat.completions.create({ model: 'gpt-4o', messages: [] });",
+          '}'
+        ].join('\n')
+      }
+    ]);
+
+    // Zero false positives from tests, docs script, example.com URI, or suppressed lines
+    expect(report.findings.some((f) => f.filePath.includes('billing.test.ts'))).toBe(false);
+    expect(report.findings.some((f) => f.filePath === 'scripts/docs.mjs')).toBe(false);
+    expect(report.findings.some((f) => f.filePath === 'src/docs-example.ts')).toBe(false);
+    expect(report.findings.some((f) => f.filePath === 'app/api/suppressed/route.ts')).toBe(false);
+    // Monorepo SUPA-001 accurately catches apps/vuln despite apps/clean enabling RLS on public.orders
+    expect(report.findings.some((f) => f.ruleId === 'SUPA-001' && f.filePath === 'apps/vuln/supabase/migrations/001.sql')).toBe(true);
+    expect(report.findings.some((f) => f.ruleId === 'SUPA-001' && f.filePath === 'apps/clean/supabase/migrations/001.sql')).toBe(false);
+  });
 });

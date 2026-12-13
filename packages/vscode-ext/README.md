@@ -38,7 +38,7 @@ Add ShipFuse to `.mcp.json` so your AI coding agent audits before shipping:
   "mcpServers": {
     "shipfuse": {
       "command": "npx",
-      "args": ["-y", "shipfuse@0.2.0", "mcp"]
+      "args": ["-y", "shipfuse@0.2.1", "mcp"]
     }
   }
 }

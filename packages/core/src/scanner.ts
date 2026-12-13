@@ -135,6 +135,44 @@ export function buildReportFromFindings(params: {
   };
 }
 
+const IGNORE_FILE_RE = /(?:\/\/|--|#|\/\*)\s*shipfuse-ignore-file\b/i;
+const IGNORE_NEXT_RE = /(?:\/\/|--|#|\/\*)\s*shipfuse-ignore-next-line\b([^\r\n*]*)/i;
+const IGNORE_INLINE_RE = /(?:\/\/|--|#|\/\*)\s*shipfuse-ignore\b(?![-\w])([^\r\n*]*)/i;
+const RULE_ID_TOKEN_RE = /\b(?:COST|SUPA|PAY|APP|LIVE)-\d{3}\b/gi;
+
+function directiveMatchesRule(rest: string, ruleId: string): boolean {
+  const tokens = rest.match(RULE_ID_TOKEN_RE);
+  if (!tokens || tokens.length === 0) return true;
+  const upperRule = ruleId.toUpperCase();
+  return tokens.some((t) => t.toUpperCase() === upperRule);
+}
+
+function isSuppressedFinding(file: ScanFileInput | undefined, finding: Finding): boolean {
+  if (!file) return false;
+  const lines = file.content.split(/\r?\n/);
+  const headLimit = Math.min(5, lines.length);
+  for (let i = 0; i < headLimit; i += 1) {
+    if (IGNORE_FILE_RE.test(lines[i])) return true;
+  }
+
+  const lineIdx = Math.max(0, Math.floor(finding.line || 1) - 1);
+  const currentLine = lines[lineIdx] ?? '';
+  const inlineMatch = IGNORE_INLINE_RE.exec(currentLine);
+  if (inlineMatch && directiveMatchesRule(inlineMatch[1] ?? '', finding.ruleId)) {
+    return true;
+  }
+
+  if (lineIdx > 0) {
+    const prevLine = lines[lineIdx - 1] ?? '';
+    const nextMatch = IGNORE_NEXT_RE.exec(prevLine);
+    if (nextMatch && directiveMatchesRule(nextMatch[1] ?? '', finding.ruleId)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 /**
  * Primary entry point: scans an array of workspace files and returns a deterministic ScanReport.
  */
@@ -165,6 +203,8 @@ export function scanFiles(rawFiles: readonly ScanFileInput[], options: ScanOptio
   for (const rule of rules) {
     const hits = rule.evaluate(ctx);
     for (const hit of hits) {
+      const targetFile = fileMap.get(normalizePosixPath(hit.filePath));
+      if (isSuppressedFinding(targetFile, hit)) continue;
       collected.push(hit);
     }
   }

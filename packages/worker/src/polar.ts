@@ -22,21 +22,27 @@ export function clearPolarCache(): void {
   licenseCache.clear();
 }
 
-function resolveTier(key: string, benefitId?: string): LicenseTier {
+function resolveShipFuseTier(key: string, benefitId?: string): LicenseTier | null {
+  const cleanBenefit = benefitId?.trim();
+  if (cleanBenefit) {
+    if (cleanBenefit === PRODUCT_CONFIG.polar.proAgency.benefitId) {
+      return 'pro_agency';
+    }
+    if (cleanBenefit === PRODUCT_CONFIG.polar.launchPass.benefitId) {
+      return 'launch_pass';
+    }
+    // Reject valid Polar keys belonging to other JLJ Lab products in the same org
+    return null;
+  }
+
   const upperKey = key.trim().toUpperCase();
-  if (
-    benefitId === PRODUCT_CONFIG.polar.proAgency.benefitId ||
-    upperKey.startsWith(PRODUCT_CONFIG.polar.proAgency.keyPrefix)
-  ) {
+  if (upperKey.startsWith(PRODUCT_CONFIG.polar.proAgency.keyPrefix)) {
     return 'pro_agency';
   }
-  if (
-    benefitId === PRODUCT_CONFIG.polar.launchPass.benefitId ||
-    upperKey.startsWith(PRODUCT_CONFIG.polar.launchPass.keyPrefix)
-  ) {
+  if (upperKey.startsWith(PRODUCT_CONFIG.polar.launchPass.keyPrefix)) {
     return 'launch_pass';
   }
-  return 'launch_pass';
+  return null;
 }
 
 export async function verifyPolarLicense(
@@ -102,7 +108,20 @@ export async function verifyPolarLicense(
     const benefitId = data.benefit_id ?? data.license_key?.benefit_id ?? data.benefit?.id;
 
     if (rawStatus === 'granted') {
-      const tier = resolveTier(trimmedKey, benefitId);
+      const tier = resolveShipFuseTier(trimmedKey, benefitId);
+      if (!tier) {
+        const wrongProductRes: LicenseVerifyResponse = {
+          ok: true,
+          valid: false,
+          status: 'invalid',
+          tier: 'free'
+        };
+        licenseCache.set(cacheKey, {
+          response: wrongProductRes,
+          expiresAt: now + INVALID_TTL_MS
+        });
+        return wrongProductRes;
+      }
       const productName =
         data.product?.name ||
         (tier === 'pro_agency'

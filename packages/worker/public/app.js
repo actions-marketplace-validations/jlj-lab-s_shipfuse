@@ -212,7 +212,27 @@
             });
           detail.appendChild(upBox);
         } else {
-          detail.appendChild(el('div', 'field-label', 'AI Fix Prompt'));
+          var promptHead = el('div', 'prompt-head');
+          promptHead.appendChild(el('div', 'field-label', 'AI Fix Prompt'));
+          var copyBtn = el('button', 'copy-mini', 'Copy Prompt');
+          copyBtn.type = 'button';
+          (function (btnRef, textToCopy) {
+            btnRef.addEventListener('click', function () {
+              if (!navigator.clipboard) return;
+              navigator.clipboard
+                .writeText(textToCopy)
+                .then(function () {
+                  btnRef.textContent = 'Copied';
+                  pingTelemetry('export_download');
+                  setTimeout(function () {
+                    btnRef.textContent = 'Copy Prompt';
+                  }, 1600);
+                })
+                .catch(function () {});
+            });
+          })(copyBtn, f.fixPrompt);
+          promptHead.appendChild(copyBtn);
+          detail.appendChild(promptHead);
           detail.appendChild(el('pre', 'code-block', f.fixPrompt));
         }
       }
@@ -602,6 +622,14 @@
     var existing = getStoredLicenseKey();
     if (existing) {
       input.value = existing;
+    }
+
+    var drawer = document.getElementById('activated');
+    if (drawer && window.location.hash === '#activated') {
+      drawer.setAttribute('open', '');
+      setTimeout(function () {
+        input.focus();
+      }, 150);
     }
 
     form.addEventListener('submit', function (ev) {

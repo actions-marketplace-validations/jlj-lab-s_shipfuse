@@ -854,6 +854,17 @@ html[data-theme="light"] .icon-sun {
   color: var(--ink-soft);
 }
 
+.prompt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.prompt-head .field-label {
+  margin-bottom: 0;
+}
+
 .code-block {
   margin: 0;
   padding: 11px 13px;

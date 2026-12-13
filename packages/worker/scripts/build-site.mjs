@@ -80,6 +80,11 @@ function renderLayout({ title, description, canonicalPath, bodyHtml }) {
   <meta property="og:description" content="${esc(description)}" />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="${esc(canonicalUrl)}" />
+  <meta property="og:image" content="${esc(getPortalUrl('/og-shipfuse.png'))}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${esc(title)}" />
+  <meta name="twitter:description" content="${esc(description)}" />
+  <meta name="twitter:image" content="${esc(getPortalUrl('/og-shipfuse.png'))}" />
   <script src="/theme.js"></script>
   <link rel="stylesheet" href="/styles.css" />
   <script src="/app.js" defer></script>
@@ -547,7 +552,10 @@ function buildCursorRulesPage() {
         <div id="cursor-upgrade-banner" class="upgrade-inline hidden">
           <div class="upgrade-inline-row">
             <span id="cursor-upgrade-text">Free preview shows the first 3 guardrails. Unlock full stack-aware exports:</span>
-            <a class="btn btn-primary btn-sm" data-checkout="1" href="${esc(PRODUCT_CONFIG.pricing.launchPass.checkoutUrl)}" target="_blank" rel="noopener noreferrer">Unlock Full Pack (${esc(PRODUCT_CONFIG.pricing.launchPass.billingLabel)})</a>
+            <div class="input-row">
+              <a class="btn btn-primary btn-sm" data-checkout="1" href="${esc(PRODUCT_CONFIG.pricing.launchPass.checkoutUrl)}" target="_blank" rel="noopener noreferrer">Unlock Full Pack (${esc(PRODUCT_CONFIG.pricing.launchPass.billingLabel)})</a>
+              <a class="btn btn-ghost btn-sm" href="/#activated">Have a key? Activate →</a>
+            </div>
           </div>
         </div>
         <div class="grid-2 result-panel">
@@ -693,7 +701,9 @@ function main() {
     'theme.js',
     'jlj-lab-logo-light.svg',
     'jlj-lab-logo-dark.svg',
-    'jlj-lab-favicon.svg'
+    'jlj-lab-favicon.svg',
+    'og-shipfuse.png',
+    'f4c9a8e1b2d740339c5f6a1e8d2b7a91.txt'
   ];
   for (const file of staticFiles) {
     fs.copyFileSync(path.join(publicDir, file), path.join(distDir, file));

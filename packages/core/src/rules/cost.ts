@@ -22,7 +22,7 @@ const LLM_CALL_RE =
   /\b(?:chat\.completions\.create|completions\.create|responses\.create|messages\.create|generateText|streamText|generateObject|streamObject|generateContent|generateContentStream)\s*\(|fetch\s*\(\s*['"`][^'"`]*?(?:api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com)/;
 
 const MEDIA_CALL_RE =
-  /\b(?:replicate\.run|replicate\.predictions\.create|fal\.subscribe|fal\.run|images\.generate|images\.edit|textToSpeech|generateAudio|video\.generate)\s*\(|\belevenlabs\b|\bsora\b/i;
+  /\b(?:replicate\.run|replicate\.predictions\.create|fal\.subscribe|fal\.run|images\.generate|images\.edit|textToSpeech|generateAudio|video\.generate)\s*\(|api\.elevenlabs\.io|\belevenlabs\.(?:generate|textToSpeech|stream)\s*\(|\bnew\s+ElevenLabsClient\b|\bsora-(?:\d|turbo)\b/i;
 
 const MAX_TOKENS_CAP_RE =
   /\b(?:max_tokens|maxOutputTokens|maxCompletionTokens|maxTokens|max_output_tokens)\b/;
@@ -47,8 +47,13 @@ const PROXY_HOST_RE =
 const PROXY_ALLOWLIST_OR_QUOTA_RE =
   /\b(?:ALLOWED_MODELS|allowedModels|allowlist|whitelist|ratelimit|Ratelimit|rateLimiter|checkRateLimit|quota|credits|z\.enum)\b|\.limit\s*\(/i;
 
+function isTestFile(path: string): boolean {
+  return /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.[a-z]+$/i.test(path);
+}
+
 function isCodeFile(path: string): boolean {
   if (DOC_OR_SQL_EXT_RE.test(path)) return false;
+  if (isTestFile(path)) return false;
   return JS_TS_EXT_RE.test(path);
 }
 
@@ -57,7 +62,7 @@ function isCodeFile(path: string): boolean {
  */
 function stripCommentsPreservingLines(code: string): string {
   const withoutBlock = code.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
-  return withoutBlock.replace(/(^|[\s;{}(),])\/\/[^\n]*/g, (_m, lead: string) => lead);
+  return withoutBlock.replace(/(^|[\s;{}(),])(\/\/[^\n]*)/g, (_m, lead: string, comment: string) => lead + ' '.repeat(comment.length));
 }
 
 function getLineNumber(content: string, index: number): number {
@@ -85,9 +90,9 @@ function isApiRouteFile(path: string, stripped: string): boolean {
     return true;
   }
   if (
-    /\b(?:app|router)\.(?:post|put|patch|get|all)\s*\(/.test(stripped) ||
-    /\bexport\s+(?:async\s+)?function\s+(?:POST|PUT|PATCH|GET|onRequest)\s*\(/.test(stripped) ||
-    /\bexport\s+default\s*\{[\s\S]*?\bfetch\s*\(/.test(stripped)
+    /^\s*(?:app|router)\.(?:post|put|patch|get|all)\s*\(/m.test(stripped) ||
+    /^\s*export\s+(?:async\s+)?function\s+(?:POST|PUT|PATCH|GET|onRequest)\s*\(/m.test(stripped) ||
+    /^\s*export\s+default\s*\{[\s\S]*?\bfetch\s*\(/m.test(stripped)
   ) {
     return true;
   }

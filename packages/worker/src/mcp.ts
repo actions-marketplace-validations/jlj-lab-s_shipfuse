@@ -102,6 +102,7 @@ export function buildMcpServerCard(origin: string = PRODUCT_CONFIG.portalOrigin)
 export interface RemoteMcpContext {
   tier: LicenseTier;
   fetchImpl: typeof fetch;
+  consumeLiveUrlQuota?: () => Promise<{ allowed: boolean; limit: number; remaining: number | null; unlimited: boolean }>;
 }
 
 function mcpText(payload: unknown, isError = false) {
@@ -241,6 +242,26 @@ export async function handleRemoteMcpRpc(
             result: mcpText({ ok: false, error: 'Missing required https:// url.' }, true)
           }
         };
+      }
+      if (ctx.consumeLiveUrlQuota) {
+        const quota = await ctx.consumeLiveUrlQuota();
+        if (!quota.allowed) {
+          return {
+            status: 200,
+            payload: {
+              jsonrpc: '2.0',
+              id,
+              result: mcpText(
+                {
+                  ok: false,
+                  error: `Free daily live URL check quota (${quota.limit}/day) reached. Upgrade to ${PRODUCT_CONFIG.pricing.proAgency.name} (${PRODUCT_CONFIG.pricing.proAgency.billingLabel}) for unlimited live checks.`,
+                  checkoutUrl: PRODUCT_CONFIG.pricing.proAgency.checkoutUrl
+                },
+                true
+              )
+            }
+          };
+        }
       }
       const scanResult = await scanLiveUrl(targetUrl, { tier: ctx.tier, fetchImpl: ctx.fetchImpl });
       if (!scanResult.ok) {

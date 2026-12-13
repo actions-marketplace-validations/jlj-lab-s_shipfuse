@@ -171,7 +171,7 @@ const APP_002: RuleDefinition = {
       /\bghp_[A-Za-z0-9_]{16,}\b/,
       /\bre_(?=[A-Za-z0-9_]*[A-Z0-9])[A-Za-z0-9_-]{16,}\b/
     ];
-    const dbUriRegex = /\b(?:postgres(?:ql)?|mongodb\+srv):\/\/([^:\s'"`/@]+):([^@\s'"`/]+)@/i;
+    const dbUriRegex = /\b(?:postgres(?:ql)?|mongodb\+srv):\/\/([^:\s'"`/@]+):([^@\s'"`/]+)@([^:/\s'"`]+)/i;
     const jwtRegex = /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
 
     for (const file of ctx.files) {
@@ -189,7 +189,16 @@ const APP_002: RuleDefinition = {
           const dbMatch = dbUriRegex.exec(lineText);
           if (dbMatch) {
             const pass = dbMatch[2];
-            if (!/^(?:\$\{|<|YOUR_|REPLACE_|changeme|example)/i.test(pass)) {
+            const host = (dbMatch[3] || '').toLowerCase();
+            const isEnvFile = /(?:^|\/)\.env(?:\.[^/]+)?$/i.test(file.path);
+            const isLocalHost = host === 'localhost' || host === '127.0.0.1';
+            const isDocHost =
+              !isEnvFile &&
+              (host === 'example.com' ||
+                host.endsWith('.example.com') ||
+                host === 'example.org' ||
+                host.endsWith('.example.org'));
+            if (!isLocalHost && !isDocHost && !/^(?:\$\{|<|YOUR_|REPLACE_|changeme|example)/i.test(pass)) {
               matched = true;
             }
           }

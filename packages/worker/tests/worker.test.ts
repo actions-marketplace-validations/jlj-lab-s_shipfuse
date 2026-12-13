@@ -724,4 +724,127 @@ describe('ShipFuse Worker — SSoT, SSRF, LIVE-001..008, Polar & CSP', () => {
     const pulse = (await pulseRes.json()) as { totals: { mcpCalls: number } };
     expect(pulse.totals.mcpCalls).toBe(1);
   });
+
+  it('22. BUG-01: scanLiveUrl returns error on HTTP 403/500 instead of fake SHIP_READY or missing header findings', async () => {
+    const blockedFetch: typeof fetch = async () =>
+      new Response('<html>Access Denied</html>', { status: 403, headers: { 'Content-Type': 'text/html' } });
+    const res = await scanLiveUrl('https://waf-protected.example.com', { fetchImpl: blockedFetch });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.status).toBe(502);
+      expect(res.error).toContain('HTTP 403');
+    }
+  });
+
+  it('23. BUG-02 & BUG-03: Polar rejects other JLJ Lab product benefit_ids; KV quota is enforced across both /api/v1/scan-url and /mcp', async () => {
+    const otherProductFetch: typeof fetch = async () =>
+      new Response(
+        JSON.stringify({
+          valid: true,
+          status: 'granted',
+          benefit_id: '738b7c7a-f274-4d8b-a98a-07f3b8e0a8d2' // JLJ Treasury benefit ID (not ShipFuse!)
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+
+    const verifyRes = await handleRequest(
+      new Request('https://shipfuse.test/api/v1/license/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: 'JLJTR-OTHER-PRODUCT-KEY' })
+      }),
+      {},
+      undefined,
+      { fetchImpl: otherProductFetch }
+    );
+    const verifyJson = (await verifyRes.json()) as { valid: boolean; tier: string };
+    expect(verifyJson.valid).toBe(false);
+    expect(verifyJson.tier).toBe('free');
+
+    // Shared KV 2/day quota enforced across /api/v1/scan-url AND /mcp shipfuse_scan_live_url
+    const kv = createMemoryKv();
+    const env: Env = { TELEMETRY_KV: kv };
+    const cleanSiteFetch: typeof fetch = async () =>
+      new Response('<html><body>OK</body></html>', {
+        status: 200,
+        headers: {
+          'Strict-Transport-Security': 'max-age=31536000',
+          'Content-Security-Policy': "default-src 'self'; frame-ancestors 'none'",
+          'X-Content-Type-Options': 'nosniff'
+        }
+      });
+
+    // Call 1 via /api/v1/scan-url
+    const r1 = await handleRequest(
+      new Request('https://shipfuse.test/api/v1/scan-url', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.77' },
+        body: JSON.stringify({ url: 'https://clean-a.example.com' })
+      }),
+      env,
+      undefined,
+      { fetchImpl: cleanSiteFetch }
+    );
+    expect(r1.status).toBe(200);
+
+    // Call 2 via /mcp (consumes 2nd and final free slot in shared KV)
+    const r2 = await handleRequest(
+      new Request('https://shipfuse.test/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.77' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 10,
+          method: 'tools/call',
+          params: { name: 'shipfuse_scan_live_url', arguments: { url: 'https://clean-b.example.com' } }
+        })
+      }),
+      env,
+      undefined,
+      { fetchImpl: cleanSiteFetch }
+    );
+    const r2Json = (await r2.json()) as { result: { isError?: boolean } };
+    expect(r2Json.result.isError).not.toBe(true);
+
+    // Call 3 via /mcp MUST hit shared 2/day quota limit
+    const r3 = await handleRequest(
+      new Request('https://shipfuse.test/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'CF-Connecting-IP': '203.0.113.77' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 11,
+          method: 'tools/call',
+          params: { name: 'shipfuse_scan_live_url', arguments: { url: 'https://clean-c.example.com' } }
+        })
+      }),
+      env,
+      undefined,
+      { fetchImpl: cleanSiteFetch }
+    );
+    const r3Json = (await r3.json()) as { result: { isError?: boolean; content: Array<{ text: string }> } };
+    expect(r3Json.result.isError).toBe(true);
+    expect(r3Json.result.content[0].text).toContain('quota (2/day) reached');
+  });
+
+  it('24. BUG-10 & IMP-04: dist/index.html has og:image + twitter:card + IndexNow asset, and bot events are ignored', async () => {
+    const distDir = path.join(workerRoot, 'dist');
+    const indexHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+    expect(indexHtml).toContain('property="og:image"');
+    expect(indexHtml).toContain('name="twitter:card"');
+    expect(fs.existsSync(path.join(distDir, 'og-shipfuse.png'))).toBe(true);
+    expect(fs.existsSync(path.join(distDir, 'f4c9a8e1b2d740339c5f6a1e8d2b7a91.txt'))).toBe(true);
+
+    const kv = createMemoryKv();
+    const botRes = await handleRequest(
+      new Request('https://shipfuse.test/api/v1/telemetry/event', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': 'curl/8.4.0' },
+        body: JSON.stringify({ event: 'checkout_click' })
+      }),
+      { TELEMETRY_KV: kv }
+    );
+    const botJson = (await botRes.json()) as { recorded: boolean };
+    expect(botJson.recorded).toBe(false);
+  });
 });

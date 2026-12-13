@@ -46,14 +46,19 @@ const AUTH_GUARD_RE =
 const OWNER_CHECK_RE =
   /\b(?:user\.id|session\.user\.id|userId)\b[\s\S]{0,200}\b(?:customerId|stripe_customer_id|stripeCustomerId|customer)\b|\b(?:eq\s*\(\s*['"`]user_id['"`]|where\s*:\s*\{[^}]*userId|stripeCustomerId\s*===|===?\s*customerId)\b/;
 
+function isTestFile(path: string): boolean {
+  return /(?:^|\/)(?:__tests__|tests?)\/|\.(?:test|spec)\.[a-z]+$/i.test(path);
+}
+
 function isCodeFile(path: string): boolean {
   if (DOC_OR_SQL_EXT_RE.test(path)) return false;
+  if (isTestFile(path)) return false;
   return JS_TS_EXT_RE.test(path);
 }
 
 function stripCommentsPreservingLines(code: string): string {
   const withoutBlock = code.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '));
-  return withoutBlock.replace(/(^|[\s;{}(),])\/\/[^\n]*/g, (_m, lead: string) => lead);
+  return withoutBlock.replace(/(^|[\s;{}(),])(\/\/[^\n]*)/g, (_m, lead: string, comment: string) => lead + ' '.repeat(comment.length));
 }
 
 function getLineNumber(content: string, index: number): number {

@@ -387,6 +387,21 @@ export async function scanLiveUrl(
     return { ok: false, error: 'Target URL timed out or could not be reached.', status: 502 };
   }
 
+  if (homeResp.status >= 400) {
+    await homeResp.body?.cancel().catch(() => {});
+    const reason =
+      homeResp.status === 403
+        ? ' (target blocked passive probe via WAF/bot protection)'
+        : homeResp.status === 404
+          ? ' (page not found)'
+          : '';
+    return {
+      ok: false,
+      error: `Target returned HTTP ${homeResp.status}${reason}; unable to run passive live security audit.`,
+      status: 502
+    };
+  }
+
   const homeHtml = await readBoundedText(homeResp, state);
   const scannedOrigin = finalHomeUrl.origin;
   const findings: Finding[] = [];

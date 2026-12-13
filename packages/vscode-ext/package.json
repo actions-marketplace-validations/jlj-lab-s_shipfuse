@@ -2,7 +2,7 @@
   "name": "shipfuse",
   "displayName": "JLJ ShipFuse — Supabase RLS, Stripe Webhook, AI Cost & Security Guard",
   "description": "Pre-Launch Circuit Breaker for vibe coding in Cursor, Windsurf, Antigravity & VS Code. Catch Supabase RLS leaks, unverified Stripe/Polar webhooks, exposed secrets, MCP risks & runaway OpenAI/Anthropic AI cost bill-shock offline with zero telemetry.",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "publisher": "jlj-lab",
   "license": "MIT",
   "icon": "media/icon.png",

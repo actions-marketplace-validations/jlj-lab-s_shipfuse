@@ -15,7 +15,7 @@ inputs:
     required: false
     default: 'critical'
   license-key:
-    description: 'Optional Polar.sh license key (SFPASS-... or SFPRO-...) to unlock all AI fix prompts in PR receipts.'
+    description: 'Optional Polar.sh license key (SFPASS-... or SFPRO-...) to unlock private-repo CI enforcement and all AI fix prompts.'
     required: false
     default: ''
   github-token:
@@ -36,6 +36,8 @@ outputs:
     description: 'Estimated worst-case hourly AI/media bill-shock exposure in USD.'
   findings-count:
     description: 'Total number of findings detected.'
+  mode:
+    description: 'Execution mode (enforced or advisory on unlicensed private repos).'
 
 runs:
   using: 'node20'

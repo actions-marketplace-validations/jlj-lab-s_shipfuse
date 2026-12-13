@@ -22,7 +22,7 @@ export const PRODUCT_CONFIG = {
     shortName: 'ShipFuse',
     slug: 'shipfuse',
     tagline: 'Pre-Launch Circuit Breaker for AI-Built Apps — Catch Supabase RLS, Stripe Webhook, Secret & AI Bill-Shock Bugs Before You Ship.',
-    version: '0.2.0',
+    version: '0.2.1',
     schemaVersion: '1.0.0' as const,
     extensionId: 'jlj-lab.shipfuse',
     npmPackage: 'shipfuse',

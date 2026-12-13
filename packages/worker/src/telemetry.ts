@@ -24,6 +24,11 @@ export type MetricKey = keyof Omit<DailyStats, 'date'>;
 const BOT_UA_RE =
   /bot|crawl|spider|slurp|bingpreview|facebookexternalhit|whatsapp|telegram|discord|curl|wget|python-requests|go-http-client|headless|lighthouse|pingdom|uptimerobot|statuscake|monitor|jlj-lab-os/i;
 
+export function isLikelyBotUserAgent(req: Request): boolean {
+  const ua = req.headers.get('user-agent') || '';
+  return Boolean(ua) && BOT_UA_RE.test(ua);
+}
+
 export function isLikelyHumanRequest(req: Request): boolean {
   const ua = req.headers.get('user-agent') || '';
   if (!ua || BOT_UA_RE.test(ua)) return false;
